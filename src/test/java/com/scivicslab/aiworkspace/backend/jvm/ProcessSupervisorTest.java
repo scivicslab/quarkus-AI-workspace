@@ -11,6 +11,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProcessSupervisorTest {
 
     @Test
+    @DisplayName("portCheckTimeoutSeconds: a started tool gets 120 seconds to open its port")
+    void portCheckTimeoutSeconds_is120() {
+        // A chat-ui instance took 68.7 s to open its port and was marked FAILED at 60 s.
+        assertThat(ProcessSupervisor.portCheckTimeoutSeconds()).isEqualTo(120);
+    }
+
+    @Test
     @DisplayName("expandEnvVars: known env var is substituted")
     void expandEnvVars_knownVar_substituted() {
         String path = System.getenv("PATH");

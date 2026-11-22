@@ -39,7 +39,12 @@ public class ProcessSupervisor {
     private static final Logger logger = Logger.getLogger(ProcessSupervisor.class.getName());
     private static final int LOG_BUFFER_SIZE = 500;
     private static final int PORT_CHECK_INTERVAL_MS = 2000;
-    private static final int PORT_CHECK_MAX_ATTEMPTS = 30; // 60 seconds total
+    private static final int PORT_CHECK_MAX_ATTEMPTS = 60; // 120 seconds total
+
+    /** How long waitForPort lets a started tool take to open its port before marking it FAILED. */
+    static int portCheckTimeoutSeconds() {
+        return PORT_CHECK_MAX_ATTEMPTS * PORT_CHECK_INTERVAL_MS / 1000;
+    }
 
     /** Directory where per-process log files are written. */
     private static final File LOG_DIR = new File(
