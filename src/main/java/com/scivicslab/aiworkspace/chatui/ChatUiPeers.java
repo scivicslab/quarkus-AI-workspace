@@ -22,6 +22,8 @@ public final class ChatUiPeers {
 
     /** The jar every chat-ui-with-audit-trail tile runs; what makes a tile a chat-ui. */
     public static final String JAR = "chat-ui-with-audit-trail.jar";
+    /** The jar every quarkus-chat-ui tile runs. It takes the same {@code -Dchat-ui.*} options as {@link #JAR}. */
+    public static final String QUARKUS_JAR = "quarkus-chat-ui.jar";
     /** The actor port is the HTTP port plus this, so that the two never collide inside the tool port pool. */
     public static final int ACTOR_PORT_OFFSET = 1000;
     /** Every instance runs on this machine, as a child process of this portal. */
@@ -40,11 +42,11 @@ public final class ChatUiPeers {
 
     private ChatUiPeers() {}
 
-    /** @return whether {@code jar} (a file name or a path, as a registry entry names it) is chat-ui-with-audit-trail */
+    /** @return whether {@code jar} (a file name or a path, as a registry entry names it) is chat-ui-with-audit-trail or quarkus-chat-ui */
     public static boolean isChatUi(String jar) {
         if (jar == null || jar.isBlank()) return false;
         Path name = Path.of(jar).getFileName();
-        return name != null && name.toString().equals(JAR);
+        return name != null && (name.toString().equals(JAR) || name.toString().equals(QUARKUS_JAR));
     }
 
     /**

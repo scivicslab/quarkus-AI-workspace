@@ -30,6 +30,26 @@ class ToolRegistryLoaderTest {
                 .orElseThrow(() -> new AssertionError("missing entry: " + name));
     }
 
+    @Test
+    @DisplayName("quarkus-chat-ui-cloud-llm: a second chat-ui tile beside chat-ui-with-audit-trail, on its own ports")
+    void quarkusChatUiCloudLlm_isInTheCatalog() {
+        List<ToolRegistryEntry> all = ToolRegistryLoader.load();
+        ToolRegistryEntry e = byName(all, "quarkus-chat-ui-cloud-llm");
+        assertEquals("quarkus-chat-ui.jar", e.jarFileName());
+        assertEquals("scivicslab/quarkus-chat-ui", e.githubRepo());
+        assertEquals(28033, e.defaultPort());
+        assertEquals(List.of("quarkus-chat-ui-plugin-web-tools.jar", "quarkus-chat-ui-plugin-shell.jar",
+                "quarkus-chat-ui-plugin-harness.jar"), e.companionJars());
+        assertEquals(List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000",
+                "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-shell.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-harness.jar"), e.jvmArgs());
+        assertEquals(List.of("servers", "port"), e.params().stream().map(p -> p.key()).toList());
+        assertEquals("http://192.168.5.21:30805", e.params().get(0).defaultVal());
+        // No other tile may claim the port, or two tiles would start on one port.
+        assertEquals(1, all.stream().filter(t -> t.defaultPort() == 28033).count());
+    }
+
     /**
      * Counts the {@code - name:} entries declared in the bundled registry. Deriving the
      * expectation from the same resource the loader reads means registering a new tool does
@@ -167,16 +187,23 @@ class ToolRegistryLoaderTest {
                 "a single-module library builds its whole reactor");
     }
 
-    /** quarkus-chat-ui (2.x and its 3.x line) and quarkus-chat-ui3 were the prototypes of chat-ui-with-audit-trail. */
+    /**
+     * quarkus-chat-ui (2.x and its 3.x line) and quarkus-chat-ui3 were the prototypes of chat-ui-with-audit-trail.
+     * One tile, quarkus-chat-ui-cloud-llm, runs quarkus-chat-ui again for the time being, at the person's request;
+     * the retired names and quarkus-chat-ui3 stay out of the catalog.
+     */
     @Test void quarkus_chat_ui_prototypes_are_retired() {
         List<String> names = ToolRegistryLoader.load().stream().map(ToolRegistryEntry::name).toList();
         for (String retired : List.of("quarkus-chat-ui", "quarkus-chat-ui-3", "quarkus-chat-ui3")) {
             assertFalse(names.contains(retired), retired + " is retired; chat-ui-with-audit-trail is the final form");
         }
         assertTrue(ToolRegistryLoader.load().stream()
-                        .noneMatch(e -> "scivicslab/quarkus-chat-ui".equals(e.githubRepo())
-                                || "scivicslab/quarkus-chat-ui3".equals(e.githubRepo())),
-                "no tile builds or downloads from the retired repositories");
+                        .noneMatch(e -> "scivicslab/quarkus-chat-ui3".equals(e.githubRepo())),
+                "no tile builds or downloads from the retired quarkus-chat-ui3 repository");
+        assertEquals(List.of("quarkus-chat-ui-cloud-llm"), ToolRegistryLoader.load().stream()
+                        .filter(e -> "scivicslab/quarkus-chat-ui".equals(e.githubRepo()))
+                        .map(ToolRegistryEntry::name).toList(),
+                "the one tile that runs quarkus-chat-ui again");
     }
 
     @Test void chat_ui_with_audit_trail_present_and_shape() {

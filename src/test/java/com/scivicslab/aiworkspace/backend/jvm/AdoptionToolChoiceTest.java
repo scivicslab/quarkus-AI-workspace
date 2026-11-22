@@ -60,6 +60,20 @@ class AdoptionToolChoiceTest {
     }
 
     @Test
+    void pickToolForProcess_quarkusChatUiProcess_isCreditedToItsOwnTileNotToChatUiWithAuditTrail() {
+        String quarkusJar = "/home/x/works/quarkus-chat-ui.jar";
+        AiWorkspaceConfig.ToolDefinition quarkus = new AiWorkspaceConfig.ToolDefinition("quarkus-cloud", "quarkus-chat-ui.jar",
+                28033, false, false, false, null,
+                List.of("-Dchat-ui.plugins=/home/x/works/quarkus-chat-ui-plugin-web-tools.jar"), List.of(), "scivicslab/quarkus-chat-ui");
+        List<Map.Entry<String, AiWorkspaceConfig.ToolDefinition>> tools =
+                List.of(Map.entry(JAR, PLAIN), Map.entry(JAR, CLOUD), Map.entry(quarkusJar, quarkus));
+        assertEquals("quarkus-cloud", JvmBackend.pickToolForProcess(tools, new String[] {
+                "-Dchat-ui.plugins=/home/x/works/quarkus-chat-ui-plugin-web-tools.jar", "-jar", quarkusJar}).name());
+        assertEquals("plain", JvmBackend.pickToolForProcess(tools, new String[] {"-jar", JAR}).name(),
+                "a chat-ui-with-audit-trail process is still credited to its own tile");
+    }
+
+    @Test
     void pickToolForProcess_otherJar_isNull() {
         assertNull(JvmBackend.pickToolForProcess(TOOLS, new String[] {"-jar", "/home/x/works/other.jar"}));
     }
