@@ -178,6 +178,20 @@ tools:
       # The directory the frames' made-from paths are written under (the books' rule files).
       - {key: worksDir, label: "Works Directory", type: dir, default: "${HOME}/works", jvmProp: "frame-viewer.works-dir"}
 
+  # usd-slide-editor draws a deck kept as .usda in the browser and writes a person's edits as overs
+  # in the deck's human layer (<name>.human.usda). Its repository is local only so far: no github.
+  # OpenUSD needs no PXR_PLUGINPATH_NAME here: the editor registers ~/.local/openusd-26.08/lib/usd
+  # itself (usdslide.usd-plugins), and the font defaults to Noto Sans Mono CJK JP in
+  # ~/.local/share/fonts (usdslide.font).
+  - name: usd-slide-editor
+    jar: usd-slide-editor.jar
+    port: 28050
+    jvmArgs: ["-Xmx1g", "-XX:G1PeriodicGCInterval=60000", "--enable-native-access=ALL-UNNAMED"]
+    params:
+      # The deck's AI layer; its human layer is the .human.usda beside it.
+      - {key: deck, label: "Deck (.usda, the AI layer)", type: text, default: "${HOME}/works/usd-decks/sample/talk.usda", jvmProp: "usdslide.deck"}
+      - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
+
   - name: pluggable-cli
     github: scivicslab/pluggable-cli
     library: true
