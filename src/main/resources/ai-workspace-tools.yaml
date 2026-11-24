@@ -114,6 +114,8 @@ tools:
     jar: quarkus-chat-ui.jar
     github: scivicslab/quarkus-chat-ui
     port: 28033
+    # agent-connector-kernel's LLM proxy is llm-relay-proxy, a -SNAPSHOT that is not on Maven Central
+    dependsOn: [llm-relay]
     companionJars: [quarkus-chat-ui-plugin-web-tools.jar, quarkus-chat-ui-plugin-shell.jar, quarkus-chat-ui-plugin-harness.jar]
     jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools.jar,${HOME}/works/quarkus-chat-ui-plugin-shell.jar,${HOME}/works/quarkus-chat-ui-plugin-harness.jar"]
     params:
@@ -212,6 +214,10 @@ tools:
 
   - name: turing-workflow
     github: scivicslab/Turing-workflow
+    library: true
+
+  - name: llm-relay
+    github: scivicslab/llm-relay
     library: true
 
   - name: Turing-workflow-plugins

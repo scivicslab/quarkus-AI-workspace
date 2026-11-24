@@ -178,6 +178,9 @@ class ToolRegistryLoaderTest {
         assertEquals(List.of("turing-workflow", "pluggable-cli"),
                 byName(all, "Turing-workflow-plugins").dependsOn(),
                 "the plugins compile against turing-workflow and pluggable-cli, so both build first");
+        assertEquals(List.of("llm-relay"), byName(all, "quarkus-chat-ui-cloud-llm").dependsOn(),
+                "quarkus-chat-ui's agent-connector-kernel needs llm-relay-proxy, a -SNAPSHOT not on Maven Central");
+        assertTrue(byName(all, "llm-relay").library(), "llm-relay is installed to ~/.m2, not run");
         assertTrue(byName(all, "html-saurus").dependsOn().isEmpty(),
                 "a tool with no declared dependencies has an empty dependsOn");
         assertEquals(List.of("plugin-llm", "plugin-log-db", "plugin-codedoc"),
