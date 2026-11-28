@@ -20,19 +20,14 @@ import java.util.concurrent.CompletionStage;
 @Path("/proxy/{port}")
 public class ProxyResource {
 
-    // Lazy init: avoids HttpClientFacade in GraalVM native image heap
-    private static volatile HttpClient CLIENT;
-    private static HttpClient client() {
-        if (CLIENT == null) {
-            // HTTP/1.1 only: an h2c upgrade makes Quarkus tools answer with ":status" pseudo-headers,
-            // which the response copy below cannot set, so the proxied request hangs.
-            CLIENT = HttpClient.newBuilder()
-                    .version(HttpClient.Version.HTTP_1_1)
-                    .followRedirects(HttpClient.Redirect.NEVER)
-                    .build();
-        }
-        return CLIENT;
-    }
+    // Made when this resource is made (one resource object serves every request), at run time and not in a static
+    // initializer: the native image refuses an HttpClient frozen into its heap (HttpClientFacade).
+    // HTTP/1.1 only: an h2c upgrade makes Quarkus tools answer with ":status" pseudo-headers,
+    // which the response copy below cannot set, so the proxied request hangs.
+    private final HttpClient client = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
 
     private static final Set<String> HOP_BY_HOP = Set.of(
             "connection", "keep-alive", "transfer-encoding", "te",
@@ -75,7 +70,7 @@ public class ProxyResource {
             }
         });
 
-        return client().sendAsync(builder.build(), HttpResponse.BodyHandlers.ofByteArray())
+        return client.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofByteArray())
                 .thenApply(resp -> {
                     Response.ResponseBuilder rb = Response.status(resp.statusCode())
                             .entity(resp.body());

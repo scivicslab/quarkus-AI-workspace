@@ -5,7 +5,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.Function;
 
 import com.scivicslab.aiworkspace.model.NodeAnnouncement;
 import com.scivicslab.aiworkspace.model.SessionState;
@@ -20,10 +22,11 @@ import com.scivicslab.pojoactor.core.ActorSystem;
  * {@code createChild} under {@value #ROOT}. Every question about instances (one tool's, all of them) is
  * answered from that set of children, and nothing keeps a second list of their references.</p>
  *
- * <p>What changes the children, and what reads them, runs as a message to {@value #ROOT}, one at a time,
- * so that "drop what has finished, then read what is left" sees one set throughout, as the single
- * messages of the registry it replaces did ({@code ActorBasedState_260907_oo01}). An instance that is
- * dropped is closed as well as forgotten, so its actor does not keep running after it leaves the set.</p>
+ * <p>What changes the children, and what reads the set of them, runs as a message to {@value #ROOT}, one at a
+ * time. A message to {@value #ROOT} never waits for an instance: it only <em>sends</em> what is to be asked, and
+ * the caller waits for the answers on its own thread. An instance that is dropped is closed as well as forgotten,
+ * so its actor does not keep running after it leaves the set; see {@link #forget} for how that is done without
+ * losing a message sent to it.</p>
  *
  * <p>Not itself an actor and not wrapped in one: it is the portal's handle on the tree.</p>
  */
@@ -59,19 +62,26 @@ public final class InstanceTree {
      */
     public ActorRef<ProcessSupervisor> add(ProcessSupervisor supervisor) {
         String name = nameOf(supervisor.getToolName(), supervisor.getPort());
-        return inRoot(() -> {
-            ActorRef<ProcessSupervisor> old = system.getActor(name);
-            if (old != null) {
-                // Asked, not read directly: the answer comes after every message already queued to it.
-                SessionState state = old.ask(ProcessSupervisor::getState).join();
-                if (!finished(state)) {
-                    throw new IllegalStateException(name + " is " + state + "; a live instance is not replaced");
-                }
-                forget(old);
+        while (true) {
+            Step step = inRoot(() -> {
+                ActorRef<ProcessSupervisor> old = system.<ProcessSupervisor>getActor(name);
+                if (old == null) return new Step(root.createChild(name, supervisor), null, null);
+                // Asked from here, so the answer comes after every message already queued to it; waited for outside.
+                return new Step(null, old, listed(old) ? old.ask(ProcessSupervisor::getState) : null);
+            });
+            if (step.created != null) return step.created;
+            SessionState state = step.state == null ? null : step.state.join();
+            if (state != null && !finished(state)) {
+                throw new IllegalStateException(name + " is " + state + "; a live instance is not replaced");
             }
-            return root.createChild(name, supervisor);
-        });
+            // Someone else dropping the same instance owns it until it is closed: look again shortly.
+            if (!forget(step.old)) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        }
     }
+
+    /** What one message to {@value #ROOT} made of adding: the new instance, or the one in its way and its state. */
+    private record Step(ActorRef<ProcessSupervisor> created, ActorRef<ProcessSupervisor> old,
+                        CompletableFuture<SessionState> state) {}
 
     /** That tool's instances, in any state, in name order; never null. */
     public List<ActorRef<ProcessSupervisor>> forTool(String tool) {
@@ -86,16 +96,14 @@ public final class InstanceTree {
     /**
      * Closes and forgets that tool's instances that have stopped or failed, and returns what is left.
      *
-     * <p>One message, not two: a new instance's port is chosen from the instances still there, and that
-     * must be the set this dropping produced.</p>
+     * <p>A new instance's port is chosen from the instances still there, so the list returned is read after
+     * they were forgotten.</p>
      */
     public List<ActorRef<ProcessSupervisor>> dropFinished(String tool) {
-        return inRoot(() -> {
-            for (ActorRef<ProcessSupervisor> c : children(tool)) {
-                if (finished(c.ask(ProcessSupervisor::getState).join())) forget(c);
-            }
-            return children(tool);
-        });
+        for (Asked<SessionState> a : askEach(tool, ProcessSupervisor::getState)) {
+            if (finished(a.answer.join())) forget(a.ref);
+        }
+        return inRoot(() -> children(tool));
     }
 
     /**
@@ -105,13 +113,10 @@ public final class InstanceTree {
      * closed; closing drops the messages still waiting.</p>
      */
     public void removeAll(String tool) {
-        inRoot(() -> {
-            for (ActorRef<ProcessSupervisor> c : children(tool)) {
-                c.ask(ProcessSupervisor::getState).join();
-                forget(c);
-            }
-            return null;
-        });
+        for (Asked<SessionState> a : askEach(tool, ProcessSupervisor::getState)) {
+            a.answer.join();
+            forget(a.ref);
+        }
     }
 
     /**
@@ -122,31 +127,53 @@ public final class InstanceTree {
      */
     public Optional<String> announce(NodeAnnouncement announcement) {
         int port = announcement.httpPort();
-        return inRoot(() -> {
-            for (ActorRef<ProcessSupervisor> c : children(null)) {
-                if (c.ask(ProcessSupervisor::getPort).join() != port) continue;
-                SessionState state = c.ask(ProcessSupervisor::getState).join();
-                if (state != SessionState.READY) {
-                    return Optional.of("the instance on port " + port + " is " + state + ", not READY");
-                }
-                c.ask(s -> { s.announce(announcement); return null; }).join();
-                return Optional.<String>empty();
+        for (Asked<Integer> a : askEach(null, ProcessSupervisor::getPort)) {
+            if (a.answer.join() != port) continue;
+            SessionState state = askListed(a.ref, ProcessSupervisor::getState);
+            if (state == null) continue; // dropped meanwhile
+            if (state != SessionState.READY) {
+                return Optional.of("the instance on port " + port + " is " + state + ", not READY");
             }
-            return Optional.of("this AI-workspace runs no instance on port " + port);
-        });
+            askListed(a.ref, s -> { s.announce(announcement); return Boolean.TRUE; });
+            return Optional.empty();
+        }
+        return Optional.of("this AI-workspace runs no instance on port " + port);
     }
 
     /** What the READY instances announced about themselves, in HTTP port order. */
     public List<NodeAnnouncement> announcedNodes() {
-        return inRoot(() -> {
-            List<NodeAnnouncement> out = new ArrayList<>();
-            for (ActorRef<ProcessSupervisor> c : children(null)) {
-                NodeAnnouncement a = c.ask(s -> s.getState() == SessionState.READY ? s.getAnnouncement() : null).join();
-                if (a != null) out.add(a);
-            }
-            out.sort(Comparator.comparingInt(NodeAnnouncement::httpPort));
-            return out;
-        });
+        List<NodeAnnouncement> out = new ArrayList<>();
+        for (Asked<NodeAnnouncement> a : askEach(null,
+                s -> s.getState() == SessionState.READY ? s.getAnnouncement() : null)) {
+            NodeAnnouncement n = a.answer.join();
+            if (n != null) out.add(n);
+        }
+        out.sort(Comparator.comparingInt(NodeAnnouncement::httpPort));
+        return out;
+    }
+
+    /** One instance and the answer it is preparing. */
+    private record Asked<R>(ActorRef<ProcessSupervisor> ref, CompletableFuture<R> answer) {}
+
+    /**
+     * Sends {@code question} to each of that tool's instances (every tool's when {@code tool} is null), in one
+     * message to {@value #ROOT}, and returns at once with the answers to come. Sending is all the message does;
+     * the caller waits, so {@value #ROOT} never waits for an instance.
+     */
+    private <R> List<Asked<R>> askEach(String tool, Function<ProcessSupervisor, R> question) {
+        return inRoot(() -> children(tool).stream().map(c -> new Asked<>(c, c.ask(question))).toList());
+    }
+
+    /** Asks one instance that is still in the tree; {@code null} when it has been dropped. */
+    private <R> R askListed(ActorRef<ProcessSupervisor> c, Function<ProcessSupervisor, R> question) {
+        CompletableFuture<R> answer = inRoot(() -> listed(c) ? c.ask(question) : null);
+        return answer == null ? null : answer.join();
+    }
+
+    /** Whether {@code c} is an instance of the tree that has not been dropped. */
+    private boolean listed(ActorRef<ProcessSupervisor> c) {
+        return c.isAlive() && root.getNamesOfChildren().contains(c.getName())
+                && system.<ProcessSupervisor>getActor(c.getName()) == c;
     }
 
     private List<ActorRef<ProcessSupervisor>> children(String toolOrNull) {
@@ -161,15 +188,36 @@ public final class InstanceTree {
     }
 
     /**
-     * Closes one instance's actor and removes it from the tree. {@code close} takes the name out of the actor system
-     * and, from pojo-actor 4.6.0, out of the parent's children too; the two removals after it make sure of both
-     * whatever the version, and do nothing when {@code close} already did them.
+     * Closes one instance's actor and removes it from the tree, in three steps so that no message to it is lost
+     * and {@value #ROOT} never waits for it: (1) it stops being found, and a message that finds nothing to
+     * handle behind the ones already queued is sent to it; (2) outside {@value #ROOT}, that message is waited for,
+     * so everything sent to the instance before it was dropped has been handled (pojo-actor 4.8.0 discards what is
+     * still queued when an actor closes, and never answers a message sent to a closed one); (3) it is closed.
+     * Returns false when another caller is already dropping it, and does nothing then.
+     * {@code close} takes the name out of the actor system and, from pojo-actor 4.6.0, out of the parent's
+     * children too; the removals after it make sure of both whatever the version.
      */
-    private void forget(ActorRef<ProcessSupervisor> instance) {
+    private boolean forget(ActorRef<ProcessSupervisor> instance) {
         String name = instance.getName();
-        instance.close();
-        system.removeActor(name);
-        root.getNamesOfChildren().remove(name);
+        CompletableFuture<Object> drained = inRoot(() -> {
+            // Whoever takes the name out of the children first owns the dropping; a second one would send a second
+            // message that the first one's close discards.
+            if (system.<ProcessSupervisor>getActor(name) != instance || !root.getNamesOfChildren().remove(name)) {
+                return null;
+            }
+            return instance.isAlive() ? instance.ask(s -> null) : CompletableFuture.completedFuture(null);
+        });
+        if (drained == null) return false;
+        drained.join();
+        inRoot(() -> {
+            if (system.<ProcessSupervisor>getActor(name) == instance) {
+                instance.close();
+                system.removeActor(name);
+                root.getNamesOfChildren().remove(name);
+            }
+            return null;
+        });
+        return true;
     }
 
     private static boolean finished(SessionState state) {

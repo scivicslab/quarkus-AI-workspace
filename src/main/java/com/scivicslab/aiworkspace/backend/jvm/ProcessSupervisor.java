@@ -342,7 +342,12 @@ public class ProcessSupervisor {
         Thread.ofVirtual().start(() -> watchAdoptedProcess(self));
     }
 
-    public void stop() {
+    /**
+     * Asks the instance to stop: the signal is sent here, in the actor, and the wait for the process to
+     * exit happens on a virtual thread, so this actor keeps answering meanwhile. The state becomes
+     * {@code STOPPED} when that thread tells {@link #stopped()}, that is, once the process is gone.
+     */
+    public void stop(ActorRef<ProcessSupervisor> self) {
         deregisterFromK8sPups();
         stopping = true;
         InstanceRecords.delete(InstanceRecords.DEFAULT_DIR, config.name(), port);
@@ -352,25 +357,45 @@ public class ProcessSupervisor {
             // receive signals sent to setsid itself).
             process.toHandle().descendants().forEach(ProcessHandle::destroy);
             process.destroy();
-            try {
-                if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                    process.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
-                    process.destroyForcibly();
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            Process p = process;
+            Thread.ofVirtual().start(() -> awaitExitOf(self, p));
         } else if (adoptedHandle != null && adoptedHandle.isAlive()) {
             adoptedHandle.destroy();
-            try {
-                adoptedHandle.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (Exception e) {
-                adoptedHandle.destroyForcibly();
-            }
+            ProcessHandle h = adoptedHandle;
+            Thread.ofVirtual().start(() -> awaitExitOf(self, h));
         } else {
             logger.info(config.name() + ":" + port + " is not running");
+            stopped();
         }
+    }
 
+    /** Waits up to 5 seconds for a started process to exit, forces it if it did not, then tells the actor. */
+    private static void awaitExitOf(ActorRef<ProcessSupervisor> self, Process p) {
+        try {
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
+                p.destroyForcibly();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            self.tell(ProcessSupervisor::stopped);
+        }
+    }
+
+    /** The same wait for an adopted process, whose exit is watched through its handle. */
+    private static void awaitExitOf(ActorRef<ProcessSupervisor> self, ProcessHandle h) {
+        try {
+            h.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception e) {
+            h.destroyForcibly();
+        } finally {
+            self.tell(ProcessSupervisor::stopped);
+        }
+    }
+
+    /** The process is gone (or never ran): the instance is stopped. */
+    void stopped() {
         state = SessionState.STOPPED;
         logger.info("Stopped " + config.name() + ":" + port);
     }
@@ -557,7 +582,7 @@ public class ProcessSupervisor {
                 return;
             }
             if (isTcpPortOpen(port)) {
-                self.tell(ProcessSupervisor::portOpened);
+                self.tell(s -> s.portOpened(self));
                 return;
             }
             try {
@@ -583,11 +608,11 @@ public class ProcessSupervisor {
      * <p>Reads {@code stopping} and writes {@code state} in one go. A stop asked for meanwhile is
      * another message to this same actor, and arrives either wholly before or wholly after.
      */
-    void portOpened() {
+    void portOpened(ActorRef<ProcessSupervisor> self) {
         if (stopping) return;
         state = SessionState.READY;
         logger.info(config.name() + ":" + port + " is READY");
-        registerWithK8sPups();
+        registerWithK8sPups(self);
     }
 
     /** The port never opened within the attempts allowed. */
@@ -719,15 +744,11 @@ public class ProcessSupervisor {
         return (id != null && !id.isBlank()) ? id : null;
     }
 
-    /** One HTTP client for this process, used by the registrations below. */
-    private static volatile HttpClient HTTP_CLIENT;
-
-    private static HttpClient httpClient() {
-        if (HTTP_CLIENT == null) {
-            HTTP_CLIENT = HttpClient.newHttpClient();
-        }
-        return HTTP_CLIENT;
-    }
+    /**
+     * The HTTP client of the registrations below, made with the supervisor: not on first use, and not in a static
+     * initializer, which the native image would freeze into its heap (HttpClientFacade).
+     */
+    private final HttpClient httpClient = HttpClient.newHttpClient();
 
     /**
      * What every tool this portal launches is told in its environment. Package-private so it can be checked
@@ -783,7 +804,7 @@ public class ProcessSupervisor {
         return com.scivicslab.aiworkspace.config.GpuBrokerUrl.resolve().orElse(null);
     }
 
-    private void registerWithK8sPups() {
+    private void registerWithK8sPups(ActorRef<ProcessSupervisor> self) {
         String controllerUrl = pupsControllerUrl();
         String sessionId = pupsSessionId();
         if (controllerUrl == null || sessionId == null) return;
@@ -795,20 +816,22 @@ public class ProcessSupervisor {
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
-            httpClient().sendAsync(req, HttpResponse.BodyHandlers.ofString())
+            httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
                 .thenAccept(r -> {
                     if (r.statusCode() == 200) {
+                        String url = null;
                         String responseBody = r.body();
                         int idx = responseBody.indexOf("\"accessUrl\"");
                         if (idx >= 0) {
                             int start = responseBody.indexOf("\"", idx + 11) + 1;
                             int end = responseBody.indexOf("\"", start);
                             if (start > 0 && end > start) {
-                                cachedAccessUrl = responseBody.substring(start, end);
+                                url = responseBody.substring(start, end);
                             }
                         }
-                        logger.info("K8sPups registered: " + config.name() + ":" + port
-                            + " → " + cachedAccessUrl);
+                        // The callback runs on the HTTP client's thread: the result goes to the actor.
+                        String accessUrl = url;
+                        self.tell(s -> s.k8sPupsRegistered(accessUrl));
                     } else {
                         logger.warning("K8sPups registration returned HTTP " + r.statusCode()
                             + " for " + config.name() + ":" + port);
@@ -825,6 +848,12 @@ public class ProcessSupervisor {
         }
     }
 
+    /** The k8s-pups controller accepted the registration; keeps the access URL it answered with, if any. */
+    void k8sPupsRegistered(String accessUrl) {
+        if (accessUrl != null) cachedAccessUrl = accessUrl;
+        logger.info("K8sPups registered: " + config.name() + ":" + port + " → " + cachedAccessUrl);
+    }
+
     private void deregisterFromK8sPups() {
         String controllerUrl = pupsControllerUrl();
         String sessionId = pupsSessionId();
@@ -837,7 +866,7 @@ public class ProcessSupervisor {
                     + "/" + config.name() + "/" + port))
                 .DELETE()
                 .build();
-            httpClient().sendAsync(req, HttpResponse.BodyHandlers.discarding())
+            httpClient.sendAsync(req, HttpResponse.BodyHandlers.discarding())
                 .thenAccept(r -> logger.info("K8sPups deregistered: " + config.name()
                     + ":" + port + " (HTTP " + r.statusCode() + ")"))
                 .exceptionally(e -> {

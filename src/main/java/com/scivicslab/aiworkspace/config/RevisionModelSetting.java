@@ -1,6 +1,10 @@
 package com.scivicslab.aiworkspace.config;
 
-import jakarta.enterprise.context.ApplicationScoped;
+import com.scivicslab.aiworkspace.actor.AiWorkspaceActorSystem;
+import com.scivicslab.pojoactor.core.ActorRef;
+
+import jakarta.inject.Singleton;
+import jakarta.inject.Inject;
 
 import java.nio.file.Path;
 
@@ -10,16 +14,17 @@ import java.nio.file.Path;
  * because the two are chosen for different things: translation sends a whole page's paragraphs at once and wants a
  * fast model, a revision wants one that rewrites the text naturally.
  */
-@ApplicationScoped
+@Singleton
 public class RevisionModelSetting extends ModelSetting {
 
     static final String KEY = "revision.model";
 
-    public RevisionModelSetting() {
-        this(defaultFile());
+    @Inject
+    public RevisionModelSetting(AiWorkspaceActorSystem actors) {
+        this(actors.settingsFiles(), defaultFile());
     }
 
-    RevisionModelSetting(Path file) {
-        super(file, KEY);
+    RevisionModelSetting(ActorRef<SettingsFiles> files, Path file) {
+        super(files, file, KEY);
     }
 }

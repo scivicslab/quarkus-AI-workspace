@@ -136,4 +136,33 @@ class InstanceTreeTest {
                 .as("the parent of the instance actors keeps no list of them: the tree is the list")
                 .isEmpty();
     }
+
+    @Test
+    void addingAndDroppingAtOnceFromManyThreadsNeitherHangsNorLosesALiveInstance() throws Exception {
+        // No message to the tree waits for an instance, so callers on many threads cannot block each other for good.
+        List<Thread> threads = new java.util.ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            int port = 28100 + i;
+            boolean live = i % 2 == 0;
+            threads.add(Thread.ofVirtual().start(() -> {
+                tree.add(live ? ready("html-saurus", port) : stopped("html-saurus", port));
+                tree.dropFinished("html-saurus");
+                tree.announcedNodes();
+            }));
+        }
+        for (Thread t : threads) assertThat(t.join(java.time.Duration.ofSeconds(20))).as("finished in time").isTrue();
+
+        assertThat(ports(tree.forTool("html-saurus"))).containsExactly(28100, 28102, 28104, 28106, 28108, 28110);
+    }
+
+    @Test
+    void aStoppedInstanceIsNotForgottenInsteadOfALiveOneThatTookItsPlace() {
+        tree.add(stopped("html-saurus", 28001));
+        ActorRef<ProcessSupervisor> live = tree.add(ready("html-saurus", 28001));
+
+        tree.dropFinished("html-saurus");
+
+        assertThat(live.isAlive()).isTrue();
+        assertThat(tree.forTool("html-saurus")).containsExactly(live);
+    }
 }

@@ -1,12 +1,11 @@
 package com.scivicslab.aiworkspace.config;
 
+import com.scivicslab.pojoactor.core.ActorRef;
+
 import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.Properties;
+import java.util.concurrent.CompletionException;
 
 /**
  * One model chosen on the Settings screen for html-saurus, kept under its own key in
@@ -18,10 +17,13 @@ import java.util.Properties;
  */
 public abstract class ModelSetting {
 
+    private final ActorRef<SettingsFiles> files;
     private final Path file;
     private final String key;
 
-    protected ModelSetting(Path file, String key) {
+    /** @param files the actor that owns every read and write of the settings file */
+    protected ModelSetting(ActorRef<SettingsFiles> files, Path file, String key) {
+        this.files = files;
         this.file = file;
         this.key = key;
     }
@@ -33,9 +35,7 @@ public abstract class ModelSetting {
 
     /** @return the chosen model, or {@code ""} when none is chosen */
     public String get() {
-        synchronized (ModelSetting.class) {
-            return load().getProperty(key, "").trim();
-        }
+        return files.ask(f -> f.get(file, key)).join();
     }
 
     /**
@@ -43,24 +43,11 @@ public abstract class ModelSetting {
      * @throws IOException when the file cannot be written
      */
     public void set(String model) throws IOException {
-        synchronized (ModelSetting.class) {
-            Properties props = load();
-            props.setProperty(key, model == null ? "" : model.trim());
-            Files.createDirectories(file.getParent());
-            try (Writer out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                props.store(out, "Set from the Settings screen");
-            }
+        try {
+            files.ask(f -> { f.set(file, key, model); return null; }).join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof UncheckedIOException u) throw u.getCause();
+            throw e;
         }
-    }
-
-    private Properties load() {
-        Properties props = new Properties();
-        if (!Files.exists(file)) return props;
-        try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            props.load(in);
-        } catch (IOException e) {
-            // an unreadable file is the same as no choice
-        }
-        return props;
     }
 }

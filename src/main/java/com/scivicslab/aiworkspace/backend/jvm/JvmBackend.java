@@ -351,8 +351,9 @@ public class JvmBackend implements ServiceBackend {
 
         // autoStart tools: stop any running instance before (re)starting
         if (def.autoStart() && !list.isEmpty()) {
-            for (ActorRef<ProcessSupervisor> s : list) s.tell(ProcessSupervisor::stop);
-            // Each stop above runs before its actor is closed: removeAll asks each one first.
+            for (ActorRef<ProcessSupervisor> s : list) s.tell(x -> x.stop(s));
+            // The process of each is gone before its actor is closed.
+            for (ActorRef<ProcessSupervisor> s : list) awaitStopped(toolName, s);
             instances.removeAll(toolName);
             list = List.of();
         }
@@ -403,7 +404,7 @@ public class JvmBackend implements ServiceBackend {
             .filter(s -> s.ask(ProcessSupervisor::getPort).join() == port)
             .findFirst()
             .orElseThrow(() -> new ServiceException("No instance of " + toolName + " on port " + port));
-        target.tell(ProcessSupervisor::stop);
+        target.tell(s -> s.stop(target));
     }
 
     /** An instance as it was just before being restarted. */
@@ -433,8 +434,8 @@ public class JvmBackend implements ServiceBackend {
             String label = "[" + n + "/" + running.size() + "] " + toolName + ":" + r.port();
             progress.accept(label + " stopping");
             stopService(toolName, r.port());
-            // Messages to an instance are handled in order, so this answers only after stop() has run.
-            r.ref().ask(ProcessSupervisor::getState).join();
+            // stop() signals the process and returns; the instance is STOPPED once the process has exited.
+            awaitStopped(toolName, r.ref());
             awaitPortFree(toolName, r.port());
 
             Map<String, String> params = new java.util.HashMap<>(r.params());
@@ -443,6 +444,19 @@ public class JvmBackend implements ServiceBackend {
             startService(toolName, params);
             awaitReady(toolName, r.port());
             progress.accept(label + " ready");
+        }
+    }
+
+    /** Waits until the instance has recorded that its process is gone; the actor answers meanwhile. */
+    private void awaitStopped(String toolName, ActorRef<ProcessSupervisor> ref) throws ServiceException {
+        long deadline = System.currentTimeMillis() + PORT_RELEASE_TIMEOUT_MS;
+        while (true) {
+            SessionState state = ref.ask(ProcessSupervisor::getState).join();
+            if (state == SessionState.STOPPED || state == SessionState.FAILED) return;
+            if (System.currentTimeMillis() > deadline) {
+                throw new ServiceException(toolName + " was asked to stop but is still " + state);
+            }
+            sleepQuietly(50);
         }
     }
 

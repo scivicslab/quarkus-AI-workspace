@@ -36,21 +36,24 @@ public class BuildThenRestart {
      */
     static void restartAfter(ActorRef<BuildJobActor> build, String tool,
                              Function<String, Optional<ActorRef<BuildJobActor>>> startRestart) {
-        // The future completes inside the build job's own actor (succeeded() or failed()), so the
-        // follow-up runs on a thread of its own: asking that actor from its own thread would wait
-        // forever.
-        build.ask(BuildJobActor::finished).join().thenAcceptAsync(state -> {
-            if (state != BuildJobActor.State.SUCCESS) {
-                build.tell(j -> j.nextSkipped("the build failed, so nothing was restarted"));
-                return;
-            }
-            Optional<ActorRef<BuildJobActor>> restart = startRestart.apply(tool);
-            if (restart.isEmpty()) {
-                build.tell(j -> j.nextSkipped(tool + " is already being restarted"));
-                return;
-            }
-            String restartId = restart.get().ask(BuildJobActor::id).join();
-            build.tell(j -> j.next(restartId));
-        }, r -> Thread.ofVirtual().name("build-then-restart-" + tool).start(r));
+        // Told, not waited for: when the build job ends, its own actor starts the follow-up on a virtual thread, which
+        // asks nothing of that actor (it would be waiting on itself) and tells it the outcome.
+        build.tell(j -> j.whenEnded(state ->
+                Thread.ofVirtual().name("build-then-restart-" + tool).start(() -> followUp(build, tool, state, startRestart))));
+    }
+
+    private static void followUp(ActorRef<BuildJobActor> build, String tool, BuildJobActor.State state,
+                                 Function<String, Optional<ActorRef<BuildJobActor>>> startRestart) {
+        if (state != BuildJobActor.State.SUCCESS) {
+            build.tell(j -> j.nextSkipped("the build failed, so nothing was restarted"));
+            return;
+        }
+        Optional<ActorRef<BuildJobActor>> restart = startRestart.apply(tool);
+        if (restart.isEmpty()) {
+            build.tell(j -> j.nextSkipped(tool + " is already being restarted"));
+            return;
+        }
+        String restartId = restart.get().ask(BuildJobActor::id).join();
+        build.tell(j -> j.next(restartId));
     }
 }

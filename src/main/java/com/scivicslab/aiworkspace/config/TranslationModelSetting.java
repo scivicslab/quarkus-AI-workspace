@@ -1,6 +1,10 @@
 package com.scivicslab.aiworkspace.config;
 
-import jakarta.enterprise.context.ApplicationScoped;
+import com.scivicslab.aiworkspace.actor.AiWorkspaceActorSystem;
+import com.scivicslab.pojoactor.core.ActorRef;
+
+import jakarta.inject.Singleton;
+import jakarta.inject.Inject;
 
 import java.nio.file.Path;
 
@@ -11,16 +15,17 @@ import java.nio.file.Path;
  * {@code config/application.yaml}: that one is read by every Quarkus tool launched from this
  * directory, and a setting only html-saurus asks for does not belong in what they all load.</p>
  */
-@ApplicationScoped
+@Singleton
 public class TranslationModelSetting extends ModelSetting {
 
     static final String KEY = "translation.model";
 
-    public TranslationModelSetting() {
-        this(defaultFile());
+    @Inject
+    public TranslationModelSetting(AiWorkspaceActorSystem actors) {
+        this(actors.settingsFiles(), defaultFile());
     }
 
-    TranslationModelSetting(Path file) {
-        super(file, KEY);
+    TranslationModelSetting(ActorRef<SettingsFiles> files, Path file) {
+        super(files, file, KEY);
     }
 }

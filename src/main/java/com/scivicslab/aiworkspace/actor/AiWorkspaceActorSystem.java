@@ -37,6 +37,8 @@ public class AiWorkspaceActorSystem {
     private com.scivicslab.pojoactor.distributed.DistributedIIActorSystem actorSystem;
     private ActorRef<ToolVersionActor> toolVersions;
     private ActorRef<Builds> buildRegistry;
+    private ActorRef<com.scivicslab.aiworkspace.restart.RestartGuard> restartGuard;
+    private ActorRef<com.scivicslab.aiworkspace.config.SettingsFiles> settingsFiles;
     private ActorRef<com.scivicslab.aiworkspace.dashboard.Dashboard> dashboard;
     private ActorRef<com.scivicslab.aiworkspace.conversation.ConversationLogMergeActor>
             conversationLogMerge;
@@ -47,6 +49,8 @@ public class AiWorkspaceActorSystem {
         actorSystem = com.scivicslab.aiworkspace.node.WorkspaceNode.buildSystem(me.getNodeId(), me.getPort());
         toolVersions = actorSystem.actorOf("tool-versions", new ToolVersionActor(fetcher));
         buildRegistry = actorSystem.actorOf("build-registry", new Builds());
+        restartGuard = actorSystem.actorOf("restart-guard", new com.scivicslab.aiworkspace.restart.RestartGuard());
+        settingsFiles = actorSystem.actorOf("settings-files", new com.scivicslab.aiworkspace.config.SettingsFiles());
         // The user's choice of tiles; it reads its file now and writes it on every save (DashboardBuilder_261118_oo01).
         dashboard = actorSystem.actorOf("dashboard", com.scivicslab.aiworkspace.dashboard.Dashboard.open(
                 com.scivicslab.aiworkspace.dashboard.DashboardFile.location()));
@@ -78,6 +82,16 @@ public class AiWorkspaceActorSystem {
     /** The actor holding which catalog entries the user shows on the Dashboard tab, in what order and under what heading. */
     public ActorRef<com.scivicslab.aiworkspace.dashboard.Dashboard> dashboard() {
         return dashboard;
+    }
+
+    /** The actor holding which tools are being restarted now. */
+    public ActorRef<com.scivicslab.aiworkspace.restart.RestartGuard> restartGuard() {
+        return restartGuard;
+    }
+
+    /** The actor through which the settings file is read and written. */
+    public ActorRef<com.scivicslab.aiworkspace.config.SettingsFiles> settingsFiles() {
+        return settingsFiles;
     }
 
     /** The actor holding which snapshot builds have been started. */

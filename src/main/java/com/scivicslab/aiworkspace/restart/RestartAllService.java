@@ -8,9 +8,7 @@ import com.scivicslab.pojoactor.core.ActorRef;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
-import java.util.HashSet;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -30,19 +28,15 @@ public class RestartAllService {
     @Inject
     AiWorkspaceActorSystem actors;
 
-    /** Tools being restarted now: a second request for one of them is refused, not run alongside. */
-    private final Set<String> restarting = new HashSet<>();
-
     /**
      * Starts restarting {@code toolName}'s instances.
      *
      * @return the job, already running; empty when that tool is already being restarted
      */
     public Optional<ActorRef<BuildJobActor>> start(String toolName) {
-        synchronized (restarting) {
-            if (!restarting.add(toolName)) {
-                return Optional.empty();
-            }
+        // Tools being restarted now are the guard actor's: a second request for one of them is refused here.
+        if (!actors.restartGuard().ask(g -> g.begin(toolName)).join()) {
+            return Optional.empty();
         }
         ActorRef<BuildJobActor> job = actors.newBuildJob(UUID.randomUUID().toString(), toolName);
         Thread.ofVirtual().name("restart-all-" + toolName).start(() -> run(job, toolName));
@@ -63,9 +57,7 @@ public class RestartAllService {
             job.tell(j -> j.append("FAILED: " + message));
             job.tell(j -> j.failed(message));
         } finally {
-            synchronized (restarting) {
-                restarting.remove(toolName);
-            }
+            actors.restartGuard().tell(g -> g.end(toolName));
         }
     }
 }

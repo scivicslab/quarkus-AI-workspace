@@ -1,9 +1,10 @@
 package com.scivicslab.aiworkspace.build;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * One snapshot build: how far it has got, and what it has printed.
@@ -29,8 +30,8 @@ public class BuildJobActor {
     private String resultFile;
     private String error;
     private final Deque<String> log = new ArrayDeque<>();
-    /** Completed with the end state when the job ends, for whoever waits to act on it. */
-    private final CompletableFuture<State> finished = new CompletableFuture<>();
+    /** What to do when the job ends, in the order it was asked for; emptied once they have run. */
+    private final List<Consumer<State>> afterEnd = new ArrayList<>();
     /** The job started after this one ended (Build and restart: the restart), or null. */
     private String nextJobId;
     /** Why no job was started after this one, when one was meant to be, or null. */
@@ -50,8 +51,21 @@ public class BuildJobActor {
     public String nextJobId()  { return nextJobId; }
     public String nextSkipped(){ return nextSkipped; }
 
-    /** @return completed with SUCCESS or FAILED when the job ends; never completed while it runs */
-    public CompletableFuture<State> finished() { return finished; }
+    /**
+     * Asks for {@code action} to run with the end state (SUCCESS or FAILED) when the job ends, or at once when it
+     * already has. It runs inside this job's actor, so it must not wait: it starts the follow-up and returns, and
+     * the follow-up tells this actor what it did.
+     */
+    public void whenEnded(Consumer<State> action) {
+        if (state != State.RUNNING) action.accept(state);
+        else afterEnd.add(action);
+    }
+
+    private void ended() {
+        List<Consumer<State>> actions = List.copyOf(afterEnd);
+        afterEnd.clear();
+        for (Consumer<State> a : actions) a.accept(state);
+    }
 
     /** Records the job that was started because this one ended, so a reader can follow it. */
     public void next(String jobId)           { this.nextJobId = jobId; }
@@ -65,14 +79,14 @@ public class BuildJobActor {
     /** Records that the build finished, with the jar it produced. */
     public void succeeded() {
         this.state = State.SUCCESS;
-        finished.complete(State.SUCCESS);
+        ended();
     }
 
     /** Records that the build stopped, with why. */
     public void failed(String error) {
         this.state = State.FAILED;
         this.error = error;
-        finished.complete(State.FAILED);
+        ended();
     }
 
     /** @return the last {@code n} log lines, oldest first. */
