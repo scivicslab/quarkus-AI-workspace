@@ -8,6 +8,7 @@ import jakarta.inject.Inject;
 
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.logging.Logger;
 
 /**
  * The Catalog's "Build and restart": restarts every running instance of a tool once its snapshot
@@ -21,6 +22,8 @@ import java.util.function.Function;
  */
 @ApplicationScoped
 public class BuildThenRestart {
+
+    private static final Logger LOG = Logger.getLogger(BuildThenRestart.class.getName());
 
     @Inject
     RestartAllService restartAllService;
@@ -45,15 +48,21 @@ public class BuildThenRestart {
     private static void followUp(ActorRef<BuildJobActor> build, String tool, BuildJobActor.State state,
                                  Function<String, Optional<ActorRef<BuildJobActor>>> startRestart) {
         if (state != BuildJobActor.State.SUCCESS) {
-            build.tell(j -> j.nextSkipped("the build failed, so nothing was restarted"));
+            skip(build, tool, "the build failed, so nothing was restarted");
             return;
         }
         Optional<ActorRef<BuildJobActor>> restart = startRestart.apply(tool);
         if (restart.isEmpty()) {
-            build.tell(j -> j.nextSkipped(tool + " is already being restarted"));
+            skip(build, tool, tool + " is already being restarted");
             return;
         }
         String restartId = restart.get().ask(BuildJobActor::id).join();
         build.tell(j -> j.next(restartId));
+    }
+
+    /** Records why no restart follows the build, and logs it with the build job's id: only the page showed it before. */
+    private static void skip(ActorRef<BuildJobActor> build, String tool, String reason) {
+        LOG.warning("No restart follows the build of " + tool + " (job " + build.ask(BuildJobActor::id).join() + "): " + reason);
+        build.tell(j -> j.nextSkipped(reason));
     }
 }

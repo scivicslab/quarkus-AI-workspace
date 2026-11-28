@@ -13,6 +13,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,5 +88,65 @@ class BuildThenRestartTest {
 
         assertThat(build.ask(BuildJobActor::nextJobId).join()).isNull();
         assertThat(build.ask(BuildJobActor::nextSkipped).join()).contains("already being restarted");
+    }
+
+    /** What BuildThenRestart logs while {@code body} runs. */
+    private static List<LogRecord> logged(java.util.concurrent.Callable<Boolean> body) throws Exception {
+        Logger log = Logger.getLogger(BuildThenRestart.class.getName());
+        List<LogRecord> records = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Handler h = new Handler() {
+            @Override public void publish(LogRecord r) { records.add(r); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        log.addHandler(h);
+        try {
+            body.call();
+        } finally {
+            log.removeHandler(h);
+        }
+        return records;
+    }
+
+    @Test
+    @DisplayName("a skipped restart after a failed build is logged with the tool, the build job and the reason")
+    void logsASkipAfterAFailedBuild() throws Exception {
+        ActorRef<BuildJobActor> build = job("build-4");
+        List<LogRecord> records = logged(() -> {
+            BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
+            build.tell(j -> j.failed("mvn install exited with 1")).join();
+            waitUntil(() -> build.ask(BuildJobActor::nextSkipped).join() != null);
+            return true;
+        });
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).getLevel()).isEqualTo(java.util.logging.Level.WARNING);
+        assertThat(records.get(0).getMessage()).contains("html-saurus", "build-4", "the build failed, so nothing was restarted");
+    }
+
+    @Test
+    @DisplayName("a skipped restart because one is under way is logged with the tool, the build job and the reason")
+    void logsASkipBecauseARestartIsUnderWay() throws Exception {
+        ActorRef<BuildJobActor> build = job("build-5");
+        List<LogRecord> records = logged(() -> {
+            BuildThenRestart.restartAfter(build, "html-saurus", tool -> Optional.empty());
+            build.tell(BuildJobActor::succeeded).join();
+            waitUntil(() -> build.ask(BuildJobActor::nextSkipped).join() != null);
+            return true;
+        });
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).getMessage()).contains("html-saurus", "build-5", "already being restarted");
+    }
+
+    @Test
+    @DisplayName("a restart that was started logs no skip")
+    void logsNothingWhenTheRestartStarts() throws Exception {
+        ActorRef<BuildJobActor> build = job("build-6");
+        List<LogRecord> records = logged(() -> {
+            BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
+            build.tell(BuildJobActor::succeeded).join();
+            waitUntil(() -> build.ask(BuildJobActor::nextJobId).join() != null);
+            return true;
+        });
+        assertThat(records).isEmpty();
     }
 }

@@ -1,0 +1,152 @@
+package com.scivicslab.aiworkspace.restart;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.scivicslab.aiworkspace.build.BuildJobActor;
+import com.scivicslab.aiworkspace.spi.ServiceBackend;
+import com.scivicslab.aiworkspace.spi.ServiceException;
+import com.scivicslab.pojoactor.core.ActorRef;
+import com.scivicslab.pojoactor.core.ActorSystem;
+
+import java.lang.reflect.Proxy;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * "Restart all" leaves a trace in the log when it fails, and the tool is released from the guard however the run ends
+ * (a tool left marked as restarting refuses every later request for it).
+ */
+class RestartAllServiceTest {
+
+    /** Not an Exception: the run's {@code catch (Exception)} does not take it, only {@code finally} does. */
+    private static final class Fatal extends Error {
+        Fatal() { super("fatal"); }
+    }
+
+    private final ActorSystem system = new ActorSystem("restart-all-test");
+    private final ActorRef<RestartGuard> guard = system.actorOf("restart-guard", new RestartGuard());
+    private final Logger log = Logger.getLogger(RestartAllService.class.getName());
+    private final List<LogRecord> records = new CopyOnWriteArrayList<>();
+    private final Handler handler = new Handler() {
+        @Override public void publish(LogRecord r) { records.add(r); }
+        @Override public void flush() { }
+        @Override public void close() { }
+    };
+
+    @BeforeEach
+    void listen() {
+        log.addHandler(handler);
+    }
+
+    @AfterEach
+    void tearDown() {
+        log.removeHandler(handler);
+        system.terminate();
+    }
+
+    private interface Restart {
+        void run(java.util.function.Consumer<String> progress) throws Exception;
+    }
+
+    private static ServiceBackend backend(Restart restart) {
+        return (ServiceBackend) Proxy.newProxyInstance(ServiceBackend.class.getClassLoader(), new Class<?>[] {ServiceBackend.class},
+                (proxy, method, args) -> {
+                    if (!method.getName().equals("restartAll")) throw new UnsupportedOperationException(method.getName());
+                    @SuppressWarnings("unchecked")
+                    java.util.function.Consumer<String> progress = (java.util.function.Consumer<String>) args[1];
+                    restart.run(progress);
+                    return null;
+                });
+    }
+
+    /** Marks the tool as restarting, as {@code start} does, and runs on this thread. */
+    private ActorRef<BuildJobActor> run(String tool, Restart restart) {
+        assertThat(guard.ask(g -> g.begin(tool)).join()).isTrue();
+        ActorRef<BuildJobActor> job = system.actorOf("job-" + tool, new BuildJobActor("job-1", tool));
+        try {
+            RestartAllService.run(job, tool, backend(restart), guard);
+        } catch (Fatal expected) {
+            // the Error reaches the thread's handler in the application
+        }
+        return job;
+    }
+
+    private boolean reopened(String tool) {
+        return guard.ask(g -> g.begin(tool)).join();
+    }
+
+    @Test
+    @DisplayName("a failed restart is logged with its tool, its job and its reason, and the job says the same")
+    void aFailureIsLogged() {
+        ActorRef<BuildJobActor> job = run("html-saurus", p -> { throw new ServiceException("port 28001 did not come back"); });
+
+        assertThat(records).hasSize(1);
+        LogRecord r = records.get(0);
+        assertThat(r.getLevel()).isEqualTo(Level.WARNING);
+        assertThat(r.getMessage()).contains("html-saurus", "job-1", "port 28001 did not come back");
+        assertThat(r.getThrown()).isInstanceOf(ServiceException.class);
+        assertThat(job.ask(BuildJobActor::state).join()).isEqualTo(BuildJobActor.State.FAILED);
+        assertThat(job.ask(BuildJobActor::error).join()).isEqualTo("port 28001 did not come back");
+    }
+
+    @Test
+    @DisplayName("an exception without a message is logged by its type")
+    void aFailureWithoutAMessageIsLoggedByItsType() {
+        run("html-saurus", p -> { throw new IllegalStateException(); });
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).getMessage()).contains("IllegalStateException");
+    }
+
+    @Test
+    @DisplayName("a restart that succeeds logs no warning")
+    void successLogsNothing() {
+        ActorRef<BuildJobActor> job = run("html-saurus", p -> p.accept("restarted 28001"));
+        assertThat(records).isEmpty();
+        assertThat(job.ask(BuildJobActor::state).join()).isEqualTo(BuildJobActor.State.SUCCESS);
+    }
+
+    @Test
+    @DisplayName("the tool is released after a success")
+    void releasedAfterSuccess() {
+        run("html-saurus", p -> { });
+        assertThat(reopened("html-saurus")).isTrue();
+    }
+
+    @Test
+    @DisplayName("the tool is released after a checked failure")
+    void releasedAfterAServiceException() {
+        run("html-saurus", p -> { throw new ServiceException("boom"); });
+        assertThat(reopened("html-saurus")).isTrue();
+    }
+
+    @Test
+    @DisplayName("the tool is released after an unchecked exception")
+    void releasedAfterARuntimeException() {
+        run("html-saurus", p -> { throw new IllegalStateException("boom"); });
+        assertThat(reopened("html-saurus")).isTrue();
+    }
+
+    @Test
+    @DisplayName("the tool is released even when an Error ends the run")
+    void releasedAfterAnError() {
+        run("html-saurus", p -> { throw new Fatal(); });
+        assertThat(reopened("html-saurus")).isTrue();
+    }
+
+    @Test
+    @DisplayName("while a restart runs the tool stays refused, and another tool is not affected")
+    void refusedWhileRunning() {
+        assertThat(guard.ask(g -> g.begin("html-saurus")).join()).isTrue();
+        assertThat(guard.ask(g -> g.begin("html-saurus")).join()).isFalse();
+        assertThat(guard.ask(g -> g.begin("quarkus-chat-ui")).join()).isTrue();
+    }
+}

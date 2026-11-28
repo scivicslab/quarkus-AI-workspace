@@ -10,6 +10,8 @@ import jakarta.inject.Inject;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Restarts every running instance of a tool in the background, and reports how far it got.
@@ -21,6 +23,8 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class RestartAllService {
+
+    private static final Logger LOG = Logger.getLogger(RestartAllService.class.getName());
 
     @Inject
     ServiceBackend backend;
@@ -39,11 +43,13 @@ public class RestartAllService {
             return Optional.empty();
         }
         ActorRef<BuildJobActor> job = actors.newBuildJob(UUID.randomUUID().toString(), toolName);
-        Thread.ofVirtual().name("restart-all-" + toolName).start(() -> run(job, toolName));
+        Thread.ofVirtual().name("restart-all-" + toolName)
+                .start(() -> run(job, toolName, backend, actors.restartGuard()));
         return Optional.of(job);
     }
 
-    private void run(ActorRef<BuildJobActor> job, String toolName) {
+    /** The restart itself; the tool is released in {@code finally}, whatever ends it. */
+    static void run(ActorRef<BuildJobActor> job, String toolName, ServiceBackend backend, ActorRef<RestartGuard> guard) {
         try {
             job.tell(j -> j.step("restarting"));
             backend.restartAll(toolName, line -> {
@@ -54,10 +60,12 @@ public class RestartAllService {
             job.tell(j -> j.succeeded());
         } catch (Exception e) {
             String message = e.getMessage() == null ? e.toString() : e.getMessage();
+            // The job is on the person's screen only; the log is the one place that ties the reason to the job and the tool.
+            LOG.log(Level.WARNING, "Restart of " + toolName + " failed (job " + job.ask(BuildJobActor::id).join() + "): " + message, e);
             job.tell(j -> j.append("FAILED: " + message));
             job.tell(j -> j.failed(message));
         } finally {
-            actors.restartGuard().tell(g -> g.end(toolName));
+            guard.tell(g -> g.end(toolName));
         }
     }
 }
