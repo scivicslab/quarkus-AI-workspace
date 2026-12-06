@@ -27,27 +27,13 @@ class RestartRunTest {
     private final ActorSystem system = new ActorSystem("restart-run-test");
     private final List<Process> children = new ArrayList<>();
 
-    private final List<ActorRef<ProcessSupervisor>> supervisors = new ArrayList<>();
-
-    /**
-     * Ends every process and every instance before the system is terminated: the clock must have no tick left for an
-     * actor that is about to be closed, because a tick sent to a closed actor is never answered.
-     */
     @AfterEach
-    void tearDown() throws Exception {
+    void tearDown() {
         for (Process p : children) {
             p.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
             p.destroyForcibly();
         }
-        for (ActorRef<ProcessSupervisor> s : supervisors) {
-            JvmBackend.stoppedFuture(s).get(10, TimeUnit.SECONDS);
-        }
         system.terminate();
-    }
-
-    private ActorRef<ProcessSupervisor> track(ActorRef<ProcessSupervisor> ref) {
-        supervisors.add(ref);
-        return ref;
     }
 
     private static AiWorkspaceConfig.ToolDefinition tool() {
@@ -59,7 +45,7 @@ class RestartRunTest {
     private ActorRef<ProcessSupervisor> running(String name, int port) throws IOException {
         Process p = new ProcessBuilder("sleep", "60").start();
         children.add(p);
-        ActorRef<ProcessSupervisor> ref = track(system.actorOf(name, ProcessSupervisor.adopt(tool(), port, p.pid())));
+        ActorRef<ProcessSupervisor> ref = system.actorOf(name, ProcessSupervisor.adopt(tool(), port, p.pid()));
         ref.tell(s -> s.watchAdopted(ref)).join();
         return ref;
     }
@@ -128,7 +114,7 @@ class RestartRunTest {
         JvmBackend.Running a = instance("old-a", 28011);
         JvmBackend.Running b = instance("old-b", 28012);
         // An instance that was never started: its state is STOPPED, which the run takes as "did not start again".
-        ActorRef<ProcessSupervisor> dead = track(system.actorOf("dead", new ProcessSupervisor(tool(), 28011, Map.of())));
+        ActorRef<ProcessSupervisor> dead = system.actorOf("dead", new ProcessSupervisor(tool(), 28011, Map.of()));
         Stub stub = new Stub(List.of(dead));
 
         Optional<String> failure = start(stub, List.of(a, b), new ArrayList<>(), 5_000, 5_000).get(20, TimeUnit.SECONDS);
@@ -141,7 +127,7 @@ class RestartRunTest {
     void anInstanceThatIsNeverReadyEndsTheRunWhenItsLimitComes() throws Exception {
         JvmBackend.Running a = instance("old-a", 28011);
         // Starting and never ready: nothing opens its port, so it stays STARTING for longer than the limit.
-        ActorRef<ProcessSupervisor> slow = track(system.actorOf("slow", new ProcessSupervisor(tool(), 28011, Map.of())));
+        ActorRef<ProcessSupervisor> slow = system.actorOf("slow", new ProcessSupervisor(tool(), 28011, Map.of()));
         slow.tell(s -> s.start(slow));
         Stub stub = new Stub(List.of(slow));
 

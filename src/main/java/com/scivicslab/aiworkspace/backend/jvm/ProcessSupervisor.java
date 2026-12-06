@@ -89,8 +89,7 @@ public class ProcessSupervisor {
     private void setState(SessionState next) {
         state = next;
         if (next == SessionState.STOPPED || next == SessionState.FAILED) {
-            // Nothing is to be sent to this actor by the clock any more: a tick sent to a closed actor is never
-            // answered, and the clock's thread that sent it would wait for that for good.
+            // The instance is over: its repeating checks have nothing left to look at.
             Ticks.cancel(portTicker);
             Ticks.cancel(killTicker);
             endTailing();

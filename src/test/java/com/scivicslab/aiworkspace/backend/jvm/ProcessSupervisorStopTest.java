@@ -28,27 +28,13 @@ class ProcessSupervisorStopTest {
     private final ActorSystem system = new ActorSystem("process-supervisor-stop-test");
     private Process child;
 
-    private final List<ActorRef<ProcessSupervisor>> supervisors = new ArrayList<>();
-
-    /**
-     * Every instance ends before the system is terminated: the clock must have no tick left for an actor about to be
-     * closed, because a tick sent to a closed actor is never answered.
-     */
     @AfterEach
-    void tearDown() throws Exception {
+    void tearDown() {
         if (child != null) {
             child.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
             child.destroyForcibly();
         }
-        for (ActorRef<ProcessSupervisor> s : supervisors) {
-            JvmBackend.stoppedFuture(s).get(10, TimeUnit.SECONDS);
-        }
         system.terminate();
-    }
-
-    private ActorRef<ProcessSupervisor> track(ActorRef<ProcessSupervisor> ref) {
-        supervisors.add(ref);
-        return ref;
     }
 
     /** Ends the instance and answers when it has recorded that its process is gone. */
@@ -65,7 +51,7 @@ class ProcessSupervisorStopTest {
         child = new ProcessBuilder("sh", "-c", "echo ready; " + shellCommand).redirectErrorStream(true).start();
         // The shell's first byte says it is running its command (its trap is installed); reading it is the wait.
         assertThat(child.getInputStream().read()).isGreaterThan(0);
-        return track(system.actorOf("supervisor", ProcessSupervisor.adopt(tool(), 28999, child.pid())));
+        return system.actorOf("supervisor", ProcessSupervisor.adopt(tool(), 28999, child.pid()));
     }
 
     @Test
@@ -120,8 +106,8 @@ class ProcessSupervisorStopTest {
         child = holder.start();
         assertThat(child.getInputStream().read()).as("the holder printed its first byte, so it listens").isGreaterThan(0);
 
-        ActorRef<ProcessSupervisor> sup = track(system.actorOf("orphaned-port",
-                ProcessSupervisor.adopt(tool(), port, finished.pid())));
+        ActorRef<ProcessSupervisor> sup = system.actorOf("orphaned-port",
+                ProcessSupervisor.adopt(tool(), port, finished.pid()));
         assertThat(sup.ask(ProcessSupervisor::getState).join()).isEqualTo(SessionState.READY);
 
         assertThat(JvmBackend.stoppedFuture(sup).get(10, TimeUnit.SECONDS)).isEqualTo(SessionState.STOPPED);
@@ -132,8 +118,8 @@ class ProcessSupervisorStopTest {
 
     @Test
     void aStopOfAnInstanceWithNoProcessIsStoppedByTheTimeTheNextMessageIsAnswered() {
-        ActorRef<ProcessSupervisor> sup = track(system.actorOf("never-started",
-                new ProcessSupervisor(tool(), 28998, Map.of())));
+        ActorRef<ProcessSupervisor> sup = system.actorOf("never-started",
+                new ProcessSupervisor(tool(), 28998, Map.of()));
         sup.tell(s -> s.stop(sup));
         assertThat(sup.ask(ProcessSupervisor::getState).join()).isEqualTo(SessionState.STOPPED);
     }
@@ -142,15 +128,14 @@ class ProcessSupervisorStopTest {
     void theTellOfTheResultToAnActorClosedMeanwhileDoesNotFail() throws Exception {
         ActorRef<ProcessSupervisor> sup = adoptedChild("exec sleep 30");
         sup.tell(s -> s.stop(sup)).join();
-        supervisors.remove(sup); // a closed actor answers nothing, so tearDown must not wait on it
         sup.close(); // the way a dropped instance goes: the late "stopped" has nowhere to go and is dropped quietly
         assertThat(child.onExit().get(10, TimeUnit.SECONDS).isAlive()).isFalse();
     }
 
     @Test
     void theAccessUrlTheControllerAnsweredWithIsKeptByTheActor() {
-        ActorRef<ProcessSupervisor> sup = track(system.actorOf("registered",
-                new ProcessSupervisor(tool(), 28997, Map.of())));
+        ActorRef<ProcessSupervisor> sup = system.actorOf("registered",
+                new ProcessSupervisor(tool(), 28997, Map.of()));
         sup.tell(s -> s.k8sPupsRegistered("/session/abc-stop-test-tool-28997/"));
         assertThat(sup.ask(ProcessSupervisor::getCachedAccessUrl).join()).isEqualTo("/session/abc-stop-test-tool-28997/");
         sup.tell(s -> s.k8sPupsRegistered(null)); // an answer without a URL keeps the one it has

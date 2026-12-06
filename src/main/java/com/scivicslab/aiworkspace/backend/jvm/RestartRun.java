@@ -156,8 +156,6 @@ final class RestartRun {
         Ticks.cancel(clock);
         Ticks.cancel(lookClock);
         done.accept(failure);
-        // Closed by a message of its own, queued behind any tick that was already on its way: a tick sent to a
-        // closed actor is never answered, and the clock's thread that sent it would wait for that for good.
-        self.tell(x -> self.close());
+        self.tell(x -> self.close()); // after the messages already queued, which the run ignores as finished
     }
 }

@@ -62,7 +62,7 @@
         <dependency>
             <groupId>com.scivicslab</groupId>
             <artifactId>pojo-actor</artifactId>
-            <version>4.8.0</version>
+            <version>5.0.0</version>
         </dependency>
         <!-- AI-workspace's own actor system is a node of the distributed actor system
              (ActorNodesForWorkspaceAndPortal_261118_oo01): the versions chat-ui runs. -->
