@@ -7,7 +7,6 @@ import com.scivicslab.aiworkspace.model.ToolView;
 import com.scivicslab.aiworkspace.spi.ServiceBackend;
 import com.scivicslab.pluggablecli.CommandRepository;
 import io.quarkus.runtime.Quarkus;
-import io.quarkus.runtime.QuarkusApplication;
 import io.quarkus.runtime.annotations.QuarkusMain;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -22,7 +21,7 @@ import org.apache.commons.cli.Options;
  * started when the user only wants usage information.
  */
 @QuarkusMain
-public class AiWorkspaceMain implements QuarkusApplication {
+public class AiWorkspaceMain {
 
     private static final String SYNOPSIS =
         "java [JVM_OPTIONS] -Dquarkus.http.port=<port>"
@@ -35,13 +34,8 @@ public class AiWorkspaceMain implements QuarkusApplication {
                 return;
             }
         }
-        Quarkus.run(AiWorkspaceMain.class, args);
-    }
-
-    @Override
-    public int run(String... args) throws Exception {
-        Quarkus.waitForExit();
-        return 0;
+        // Quarkus.run starts the application and returns when it has been stopped; nothing here waits.
+        Quarkus.run(args);
     }
 
     private static final String HELP_DETAILS =

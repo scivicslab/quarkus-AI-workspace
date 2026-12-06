@@ -3,7 +3,6 @@ package com.scivicslab.aiworkspace.rest;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -36,12 +35,10 @@ public class ActivityProbe {
      * <p>Short on purpose. This is drawn on a page a human is waiting for, and a tool that cannot
      * say what it is doing within a second is better shown as blank than as a delay.</p>
      */
-    private static final Duration TIMEOUT = Duration.ofSeconds(1);
+    private static final Duration TIMEOUT = HttpGateway.PROBE_TIMEOUT;
 
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(TIMEOUT)
-            .version(HttpClient.Version.HTTP_1_1)
-            .build();
+    @jakarta.inject.Inject
+    com.scivicslab.aiworkspace.actor.AiWorkspaceActorSystem actors;
 
     /**
      * What one tool said about itself.
@@ -91,7 +88,8 @@ public class ActivityProbe {
         } catch (Exception e) {
             return CompletableFuture.completedFuture(Activity.none());
         }
-        return http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        // The call blocks, so it is made by the gateway actor on the managed pool; the answer is its future.
+        return actors.httpGateway().ask(g -> g.probe(request), actors.actorSystem().getManagedThreadPool())
                 .thenApply(r -> r.statusCode() == 200 ? parse(r.body()) : Activity.none())
                 .exceptionally(e -> Activity.none());
     }

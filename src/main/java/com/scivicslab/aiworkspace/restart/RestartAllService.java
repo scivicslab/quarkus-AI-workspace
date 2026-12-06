@@ -43,29 +43,42 @@ public class RestartAllService {
             return Optional.empty();
         }
         ActorRef<BuildJobActor> job = actors.newBuildJob(UUID.randomUUID().toString(), toolName);
-        Thread.ofVirtual().name("restart-all-" + toolName)
-                .start(() -> run(job, toolName, backend, actors.restartGuard()));
+        // Looking the instances up asks other actors and may wait for them, so it runs on the managed pool.
+        job.tell(j -> run(job, toolName, backend, actors.restartGuard()), actors.actorSystem().getManagedThreadPool());
         return Optional.of(job);
     }
 
-    /** The restart itself; the tool is released in {@code finally}, whatever ends it. */
+    /**
+     * The restart itself. {@code restartAll} returns once it is under way and tells the end to the callback, which
+     * records it on the job and releases the tool, whatever the end was.
+     */
     static void run(ActorRef<BuildJobActor> job, String toolName, ServiceBackend backend, ActorRef<RestartGuard> guard) {
+        job.tell(j -> j.step("restarting"));
         try {
-            job.tell(j -> j.step("restarting"));
             backend.restartAll(toolName, line -> {
                 job.tell(j -> j.step(line));
                 job.tell(j -> j.append(line));
+            }, failure -> {
+                if (failure.isEmpty()) {
+                    job.tell(j -> j.step("done"));
+                    job.tell(j -> j.succeeded());
+                } else {
+                    failed(job, toolName, failure.get(), null);
+                }
+                guard.tell(g -> g.end(toolName));
             });
-            job.tell(j -> j.step("done"));
-            job.tell(j -> j.succeeded());
-        } catch (Exception e) {
-            String message = e.getMessage() == null ? e.toString() : e.getMessage();
-            // The job is on the person's screen only; the log is the one place that ties the reason to the job and the tool.
-            LOG.log(Level.WARNING, "Restart of " + toolName + " failed (job " + job.ask(BuildJobActor::id).join() + "): " + message, e);
-            job.tell(j -> j.append("FAILED: " + message));
-            job.tell(j -> j.failed(message));
-        } finally {
+        } catch (Exception | Error e) {
+            // Looking the instances up failed before anything was under way, so no callback will come.
+            failed(job, toolName, e.getMessage() == null ? e.toString() : e.getMessage(), e);
             guard.tell(g -> g.end(toolName));
+            if (e instanceof Error err) throw err;
         }
+    }
+
+    private static void failed(ActorRef<BuildJobActor> job, String toolName, String message, Throwable cause) {
+        // The job is on the person's screen only; the log is the one place that ties the reason to the job and the tool.
+        LOG.log(Level.WARNING, "Restart of " + toolName + " failed (job " + job.ask(BuildJobActor::id).join() + "): " + message, cause);
+        job.tell(j -> j.append("FAILED: " + message));
+        job.tell(j -> j.failed(message));
     }
 }

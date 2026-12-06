@@ -114,10 +114,10 @@ public class SnapshotBuildService {
         String jobId = UUID.randomUUID().toString();
         ActorRef<BuildJobActor> job = actors.newBuildJob(jobId, tool);
         List<String> companions = companionJars == null ? List.of() : companionJars;
-        // The build runs on a virtual thread because waiting for Maven is its whole job. What it
-        // learns along the way it tells the actor; it never writes the state itself.
-        Thread.ofVirtual().name("snapshot-build-" + tool).start(
-            () -> run(job, githubRepo, jarFileName, companions, artifactBase, branch));
+        // The build is heavy and waits for Maven, so it runs on the actor system's managed pool, not in the job's
+        // message loop. What it learns along the way it tells the actor; it never writes the state itself.
+        job.tell(j -> run(job, githubRepo, jarFileName, companions, artifactBase, branch),
+            actors.actorSystem().getManagedThreadPool());
         return job;
     }
 
@@ -127,7 +127,7 @@ public class SnapshotBuildService {
     }
 
     // ---------------------------------------------------------------
-    // Build pipeline (background thread)
+    // Build pipeline (managed thread pool)
     // ---------------------------------------------------------------
 
     private void run(ActorRef<BuildJobActor> job, String githubRepo, String jarFileName,
@@ -442,7 +442,7 @@ public class SnapshotBuildService {
                 job.tell(j -> j.append(printed));
             }
         }
-        int code = p.waitFor();
+        int code = p.onExit().join().exitValue();
         if (code != 0) {
             throw new IllegalStateException(
                 command[0] + " exited with code " + code + " (see build log)");

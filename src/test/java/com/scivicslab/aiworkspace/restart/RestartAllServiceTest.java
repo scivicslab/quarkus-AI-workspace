@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
  */
 class RestartAllServiceTest {
 
-    /** Not an Exception: the run's {@code catch (Exception)} does not take it, only {@code finally} does. */
+    /** An Error, not an Exception: the run releases the tool and then lets it go on to the thread's handler. */
     private static final class Fatal extends Error {
         Fatal() { super("fatal"); }
     }
@@ -54,7 +54,8 @@ class RestartAllServiceTest {
     }
 
     private interface Restart {
-        void run(java.util.function.Consumer<String> progress) throws Exception;
+        /** Returns the reason the restart ended with, or null when it succeeded; may throw as the lookup before it can. */
+        String run(java.util.function.Consumer<String> progress) throws Exception;
     }
 
     private static ServiceBackend backend(Restart restart) {
@@ -63,7 +64,10 @@ class RestartAllServiceTest {
                     if (!method.getName().equals("restartAll")) throw new UnsupportedOperationException(method.getName());
                     @SuppressWarnings("unchecked")
                     java.util.function.Consumer<String> progress = (java.util.function.Consumer<String>) args[1];
-                    restart.run(progress);
+                    @SuppressWarnings("unchecked")
+                    java.util.function.Consumer<java.util.Optional<String>> done =
+                            (java.util.function.Consumer<java.util.Optional<String>>) args[2];
+                    done.accept(java.util.Optional.ofNullable(restart.run(progress)));
                     return null;
                 });
     }
@@ -109,7 +113,7 @@ class RestartAllServiceTest {
     @Test
     @DisplayName("a restart that succeeds logs no warning")
     void successLogsNothing() {
-        ActorRef<BuildJobActor> job = run("html-saurus", p -> p.accept("restarted 28001"));
+        ActorRef<BuildJobActor> job = run("html-saurus", p -> { p.accept("restarted 28001"); return null; });
         assertThat(records).isEmpty();
         assertThat(job.ask(BuildJobActor::state).join()).isEqualTo(BuildJobActor.State.SUCCESS);
     }
@@ -117,7 +121,7 @@ class RestartAllServiceTest {
     @Test
     @DisplayName("the tool is released after a success")
     void releasedAfterSuccess() {
-        run("html-saurus", p -> { });
+        run("html-saurus", p -> null);
         assertThat(reopened("html-saurus")).isTrue();
     }
 
@@ -139,6 +143,17 @@ class RestartAllServiceTest {
     @DisplayName("the tool is released even when an Error ends the run")
     void releasedAfterAnError() {
         run("html-saurus", p -> { throw new Fatal(); });
+        assertThat(reopened("html-saurus")).isTrue();
+    }
+
+    @Test
+    @DisplayName("a restart that ends with a reason is logged and the tool is released")
+    void aReasonToldAtTheEndIsLogged() {
+        ActorRef<BuildJobActor> job = run("html-saurus", p -> "html-saurus:28001 was stopped but its port is still in use");
+
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).getMessage()).contains("html-saurus", "job-1", "its port is still in use");
+        assertThat(job.ask(BuildJobActor::state).join()).isEqualTo(BuildJobActor.State.FAILED);
         assertThat(reopened("html-saurus")).isTrue();
     }
 

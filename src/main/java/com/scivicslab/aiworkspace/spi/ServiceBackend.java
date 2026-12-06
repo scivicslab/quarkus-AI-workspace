@@ -34,14 +34,16 @@ public interface ServiceBackend {
     /**
      * Restarts every running instance of the named tool, one at a time, in port order: each is
      * stopped, then started again on the same port with the parameters it was launched with, and
-     * the next is not touched until that one is ready. Takes as long as the instances take to start,
-     * so it is meant to be called from a background thread.
+     * the next is not touched until that one is ready. This returns once the restart is under way;
+     * it takes as long as the instances take to start, and its end comes as a message to {@code done}.
      *
      * @param progress told one line each time an instance moves to its next step
-     * @throws ServiceException if the tool has no running instance, or an instance does not stop,
-     *                          free its port, or become ready; instances not yet reached are left running
+     * @param done     told once when the restart is over: empty when every instance was restarted, otherwise why not
+     *                 (an instance did not stop, free its port, or become ready; those not yet reached are left running)
+     * @throws ServiceException if the tool has no running instance, in which case {@code done} is never told
      */
-    void restartAll(String toolName, java.util.function.Consumer<String> progress) throws ServiceException;
+    void restartAll(String toolName, java.util.function.Consumer<String> progress,
+                    java.util.function.Consumer<java.util.Optional<String>> done) throws ServiceException;
 
     /**
      * Return recent log lines for a specific instance.

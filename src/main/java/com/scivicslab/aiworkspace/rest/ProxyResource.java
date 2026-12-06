@@ -5,7 +5,6 @@ import jakarta.ws.rs.core.*;
 
 import java.io.InputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Set;
@@ -20,14 +19,8 @@ import java.util.concurrent.CompletionStage;
 @Path("/proxy/{port}")
 public class ProxyResource {
 
-    // Made when this resource is made (one resource object serves every request), at run time and not in a static
-    // initializer: the native image refuses an HttpClient frozen into its heap (HttpClientFacade).
-    // HTTP/1.1 only: an h2c upgrade makes Quarkus tools answer with ":status" pseudo-headers,
-    // which the response copy below cannot set, so the proxied request hangs.
-    private final HttpClient client = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_1_1)
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+    @jakarta.inject.Inject
+    com.scivicslab.aiworkspace.actor.AiWorkspaceActorSystem actors;
 
     private static final Set<String> HOP_BY_HOP = Set.of(
             "connection", "keep-alive", "transfer-encoding", "te",
@@ -70,7 +63,9 @@ public class ProxyResource {
             }
         });
 
-        return client.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofByteArray())
+        HttpRequest request = builder.build();
+        // The call blocks, so it is made by the gateway actor on the managed pool; the answer is its future.
+        return actors.httpGateway().ask(g -> g.proxy(request), actors.actorSystem().getManagedThreadPool())
                 .thenApply(resp -> {
                     Response.ResponseBuilder rb = Response.status(resp.statusCode())
                             .entity(resp.body());

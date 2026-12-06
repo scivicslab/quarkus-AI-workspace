@@ -65,7 +65,7 @@ class WorkspaceNodeTest {
         @Override public void initialize(AiWorkspaceConfig config) {}
         @Override public void startService(String toolName, Map<String, String> params) {}
         @Override public void stopService(String toolName, int port) {}
-        @Override public void restartAll(String toolName, Consumer<String> progress) {}
+        @Override public void restartAll(String toolName, Consumer<String> progress, Consumer<java.util.Optional<String>> done) {}
         @Override public List<String> getServiceLogs(String toolName, int port, int lines) { return List.of(); }
         @Override public String getBackendType() { return "fixed"; }
     }

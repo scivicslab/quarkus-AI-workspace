@@ -19,7 +19,7 @@ import java.util.logging.Logger;
  *
  * <p>Everything two threads would otherwise share lives in an actor: a caller sends a lambda and
  * either waits for the answer or does not, and the object inside is touched by one thread at a
- * time. Nothing here writes {@code volatile}, {@code synchronized} or {@code ConcurrentHashMap}
+ * time. Nothing here shares a field between threads or takes a lock
  * ({@code ActorBasedState_260907_oo01}).
  *
  * <p>k8s-pups's {@code K8sPupsActorSystem} is the same class for the same job.
@@ -42,6 +42,7 @@ public class AiWorkspaceActorSystem {
     private ActorRef<com.scivicslab.aiworkspace.dashboard.Dashboard> dashboard;
     private ActorRef<com.scivicslab.aiworkspace.conversation.ConversationLogMergeActor>
             conversationLogMerge;
+    private ActorRef<com.scivicslab.aiworkspace.rest.HttpGateway> httpGateway;
 
     @PostConstruct
     void init() {
@@ -56,6 +57,7 @@ public class AiWorkspaceActorSystem {
                 com.scivicslab.aiworkspace.dashboard.DashboardFile.location()));
         conversationLogMerge = actorSystem.actorOf("conversation-log-merge",
                 new com.scivicslab.aiworkspace.conversation.ConversationLogMergeActor());
+        httpGateway = actorSystem.actorOf("http-gateway", new com.scivicslab.aiworkspace.rest.HttpGateway());
         logger.info("AiWorkspaceActorSystem initialized");
     }
 
@@ -120,6 +122,11 @@ public class AiWorkspaceActorSystem {
             return java.util.Optional.empty();
         }
         return java.util.Optional.ofNullable(actorSystem.<BuildJobActor>getActor(name));
+    }
+
+    /** Where the portal's blocking HTTP calls are made; send them with the system's managed thread pool. */
+    public ActorRef<com.scivicslab.aiworkspace.rest.HttpGateway> httpGateway() {
+        return httpGateway;
     }
 
     private static final String BUILD_PREFIX = "build-";

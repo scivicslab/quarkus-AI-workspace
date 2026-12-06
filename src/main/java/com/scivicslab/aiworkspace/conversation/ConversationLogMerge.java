@@ -65,12 +65,10 @@ public class ConversationLogMerge {
         if (!Boolean.TRUE.equals(state.ask(ConversationLogMergeActor::begin).join())) {
             return false;
         }
-        // A virtual thread rather than the request thread: the merge reads every conversation
-        // database on disk, and whoever pressed the button is holding an HTTP request open.
-        Thread.ofVirtual().name("conversation-log-merge").start(() -> {
-            ConversationLogMergeActor.Outcome outcome = run();
-            state.tell(a -> a.finish(outcome));
-        });
+        // Not on the request thread: the merge reads every conversation database on disk, and whoever pressed the
+        // button is holding an HTTP request open. It runs on the managed pool and its outcome is a message.
+        state.ask(a -> run(), actors.actorSystem().getManagedThreadPool())
+            .thenAccept(outcome -> state.tell(a -> a.finish(outcome)));
         return true;
     }
 

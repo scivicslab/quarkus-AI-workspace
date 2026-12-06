@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
@@ -62,12 +64,44 @@ public class ProcessSupervisor {
     private final List<String> logBuffer = new ArrayList<>();
     private String memo = "";
 
-    // Plain fields, not volatile: one actor owns this object, so one thread at a time runs these
+    // Plain fields: one actor owns this object, so one thread at a time runs these
     // methods. The threads that watch the child process reach them by telling that actor, not by
     // assigning here (ActorBasedState_260907_oo01).
     private Process process;
     private ProcessHandle adoptedHandle;
     private SessionState state = SessionState.STOPPED;
+
+    /** Who asked to be told when the state reaches one they wait for; each is told once, then forgotten. */
+    private final List<StateWaiter> stateWaiters = new ArrayList<>();
+
+    private record StateWaiter(Predicate<SessionState> wanted, Consumer<SessionState> told) {}
+
+    /**
+     * Has {@code told} called, inside this actor, with the first state that satisfies {@code wanted}: now when the
+     * current one does, otherwise when a later change gets there. {@code told} should only send a message.
+     */
+    public void whenState(Predicate<SessionState> wanted, Consumer<SessionState> told) {
+        if (wanted.test(state)) told.accept(state);
+        else stateWaiters.add(new StateWaiter(wanted, told));
+    }
+
+    /** The one place the state changes, so that whoever waits for a state is told when it comes. */
+    private void setState(SessionState next) {
+        state = next;
+        if (next == SessionState.STOPPED || next == SessionState.FAILED) {
+            // Nothing is to be sent to this actor by the clock any more: a tick sent to a closed actor is never
+            // answered, and the clock's thread that sent it would wait for that for good.
+            Ticks.cancel(portTicker);
+            Ticks.cancel(killTicker);
+            endTailing();
+        }
+        for (StateWaiter w : List.copyOf(stateWaiters)) {
+            if (w.wanted().test(next)) {
+                stateWaiters.remove(w);
+                w.told().accept(next);
+            }
+        }
+    }
     private boolean stopping = false;
     // What the clock (Ticks) is sending this actor, and how far each has got; all touched by this actor's messages only.
     private String portTicker;
@@ -258,7 +292,7 @@ public class ProcessSupervisor {
     /** An instance this portal adopted rather than started has exited. */
     void adoptedProcessExited(long pid) {
         if (stopping || state != SessionState.READY) return;
-        state = SessionState.FAILED;
+        setState(SessionState.FAILED);
         logger.warning(config.name() + ":" + port
             + " (adopted, PID " + pid + ") exited unexpectedly");
     }
@@ -314,7 +348,7 @@ public class ProcessSupervisor {
                 logger.warning("Could not record the launch parameters of " + config.name() + ":" + port
                     + " (" + e.getMessage() + ")");
             }
-            state = SessionState.STARTING;
+            setState(SessionState.STARTING);
 
             // Neither watch is a thread: the clock sends this actor a message at each interval, and the message
             // looks once and returns (ActorBasedState_260907_oo01).
@@ -327,7 +361,7 @@ public class ProcessSupervisor {
 
         } catch (Exception e) {
             logger.severe("Failed to start " + config.name() + ": " + e.getMessage());
-            state = SessionState.FAILED;
+            setState(SessionState.FAILED);
         }
     }
 
@@ -410,7 +444,7 @@ public class ProcessSupervisor {
         Ticks.cancel(killTicker);
         Ticks.cancel(portTicker);
         endTailing();
-        state = SessionState.STOPPED;
+        setState(SessionState.STOPPED);
         logger.info("Stopped " + config.name() + ":" + port);
     }
 
@@ -607,7 +641,7 @@ public class ProcessSupervisor {
 
     /** The child exited before its port ever opened. */
     void diedBeforePortOpened() {
-        state = SessionState.FAILED;
+        setState(SessionState.FAILED);
         logger.warning(config.name() + ":" + port + " process died before port opened"
             + (logFile != null ? " — see log: " + logFile : ""));
     }
@@ -620,7 +654,7 @@ public class ProcessSupervisor {
      */
     void portOpened(ActorRef<ProcessSupervisor> self) {
         if (stopping) return;
-        state = SessionState.READY;
+        setState(SessionState.READY);
         logger.info(config.name() + ":" + port + " is READY");
         registerWithK8sPups(self);
     }
@@ -630,7 +664,7 @@ public class ProcessSupervisor {
         if (stopping) return;
         logger.warning(config.name() + ":" + port + " timed out waiting for port"
             + (logFile != null ? " — see log: " + logFile : ""));
-        state = SessionState.FAILED;
+        setState(SessionState.FAILED);
     }
 
     /** Starts the clock that reads the log file's new lines. */
@@ -853,12 +887,7 @@ public class ProcessSupervisor {
             } catch (Exception e) {
                 logger.warning("K8sPups registration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
             }
-        }, pool(self));
-    }
-
-    /** The managed thread pool of the system this actor lives in. */
-    private static java.util.concurrent.ExecutorService pool(ActorRef<ProcessSupervisor> self) {
-        return self.system().getManagedThreadPool();
+        }, self.system().getManagedThreadPool());
     }
 
     /** The k8s-pups controller accepted the registration; keeps the access URL it answered with, if any. */
@@ -886,6 +915,6 @@ public class ProcessSupervisor {
             } catch (Exception e) {
                 logger.warning("K8sPups deregistration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
             }
-        }, pool(self));
+        }, self.system().getManagedThreadPool());
     }
 }

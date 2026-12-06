@@ -9,10 +9,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -27,7 +25,7 @@ class BuildThenRestartTest {
 
     private final ActorSystem system = new ActorSystem("build-then-restart-test");
     /** The tools a restart was started for, in order. */
-    private final List<String> restarted = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> restarted = new ArrayList<>();
 
     @AfterEach
     void tearDown() {
@@ -44,19 +42,14 @@ class BuildThenRestartTest {
         return Optional.of(job("restart-1"));
     }
 
-    private static void waitUntil(Supplier<Boolean> done) throws InterruptedException {
-        for (int i = 0; i < 100 && !done.get(); i++) Thread.sleep(20);
-    }
-
     @Test
     @DisplayName("a build that succeeds is followed by a restart, whose job the build records")
     void restartsAfterASuccessfulBuild() throws Exception {
         ActorRef<BuildJobActor> build = job("build-1");
-        BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
+        BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart).join();
         assertThat(restarted).as("nothing is restarted while the build runs").isEmpty();
 
         build.tell(BuildJobActor::succeeded).join();
-        waitUntil(() -> build.ask(BuildJobActor::nextJobId).join() != null);
 
         assertThat(restarted).containsExactly("html-saurus");
         assertThat(build.ask(BuildJobActor::nextJobId).join()).isEqualTo("restart-1");
@@ -70,7 +63,6 @@ class BuildThenRestartTest {
         BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
 
         build.tell(j -> j.failed("mvn install exited with 1")).join();
-        waitUntil(() -> build.ask(BuildJobActor::nextSkipped).join() != null);
 
         assertThat(restarted).isEmpty();
         assertThat(build.ask(BuildJobActor::nextJobId).join()).isNull();
@@ -84,7 +76,6 @@ class BuildThenRestartTest {
         BuildThenRestart.restartAfter(build, "html-saurus", tool -> Optional.empty());
 
         build.tell(BuildJobActor::succeeded).join();
-        waitUntil(() -> build.ask(BuildJobActor::nextSkipped).join() != null);
 
         assertThat(build.ask(BuildJobActor::nextJobId).join()).isNull();
         assertThat(build.ask(BuildJobActor::nextSkipped).join()).contains("already being restarted");
@@ -115,7 +106,6 @@ class BuildThenRestartTest {
         List<LogRecord> records = logged(() -> {
             BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
             build.tell(j -> j.failed("mvn install exited with 1")).join();
-            waitUntil(() -> build.ask(BuildJobActor::nextSkipped).join() != null);
             return true;
         });
         assertThat(records).hasSize(1);
@@ -130,7 +120,6 @@ class BuildThenRestartTest {
         List<LogRecord> records = logged(() -> {
             BuildThenRestart.restartAfter(build, "html-saurus", tool -> Optional.empty());
             build.tell(BuildJobActor::succeeded).join();
-            waitUntil(() -> build.ask(BuildJobActor::nextSkipped).join() != null);
             return true;
         });
         assertThat(records).hasSize(1);
@@ -144,7 +133,6 @@ class BuildThenRestartTest {
         List<LogRecord> records = logged(() -> {
             BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
             build.tell(BuildJobActor::succeeded).join();
-            waitUntil(() -> build.ask(BuildJobActor::nextJobId).join() != null);
             return true;
         });
         assertThat(records).isEmpty();

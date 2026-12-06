@@ -37,15 +37,14 @@ public class BuildThenRestart {
      * As {@link #restartAfter(ActorRef, String)}, with the restart started by {@code startRestart}
      * ({@link RestartAllService#start} in the application; a stand-in in a test).
      */
-    static void restartAfter(ActorRef<BuildJobActor> build, String tool,
+    static java.util.concurrent.CompletableFuture<Void> restartAfter(ActorRef<BuildJobActor> build, String tool,
                              Function<String, Optional<ActorRef<BuildJobActor>>> startRestart) {
-        // Told, not waited for: when the build job ends, its own actor starts the follow-up on a virtual thread, which
-        // asks nothing of that actor (it would be waiting on itself) and tells it the outcome.
-        build.tell(j -> j.whenEnded(state ->
-                Thread.ofVirtual().name("build-then-restart-" + tool).start(() -> followUp(build, tool, state, startRestart))));
+        // The follow-up is a step of the build job's own actor, run in the message that ends the build. It asks other
+        // actors (the guard, the new restart job) and nothing of this one, which is why it takes the job itself.
+        return build.tell(j -> j.whenEnded(state -> followUp(j, tool, state, startRestart)));
     }
 
-    private static void followUp(ActorRef<BuildJobActor> build, String tool, BuildJobActor.State state,
+    private static void followUp(BuildJobActor build, String tool, BuildJobActor.State state,
                                  Function<String, Optional<ActorRef<BuildJobActor>>> startRestart) {
         if (state != BuildJobActor.State.SUCCESS) {
             skip(build, tool, "the build failed, so nothing was restarted");
@@ -56,13 +55,12 @@ public class BuildThenRestart {
             skip(build, tool, tool + " is already being restarted");
             return;
         }
-        String restartId = restart.get().ask(BuildJobActor::id).join();
-        build.tell(j -> j.next(restartId));
+        build.next(restart.get().ask(BuildJobActor::id).join());
     }
 
     /** Records why no restart follows the build, and logs it with the build job's id: only the page showed it before. */
-    private static void skip(ActorRef<BuildJobActor> build, String tool, String reason) {
-        LOG.warning("No restart follows the build of " + tool + " (job " + build.ask(BuildJobActor::id).join() + "): " + reason);
-        build.tell(j -> j.nextSkipped(reason));
+    private static void skip(BuildJobActor build, String tool, String reason) {
+        LOG.warning("No restart follows the build of " + tool + " (job " + build.id() + "): " + reason);
+        build.nextSkipped(reason);
     }
 }

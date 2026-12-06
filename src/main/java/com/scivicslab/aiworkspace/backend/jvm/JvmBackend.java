@@ -11,6 +11,7 @@ import com.scivicslab.aiworkspace.spi.ServiceException;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
 import java.util.Arrays;
 import com.scivicslab.pojoactor.core.ActorRef;
 import java.util.List;
@@ -242,6 +243,15 @@ public class JvmBackend implements ServiceBackend {
 
     @Override
     public void startService(String toolName, Map<String, String> params) throws ServiceException {
+        startInstance(toolName, params);
+    }
+
+    /**
+     * Starts an instance of {@code toolName}.
+     *
+     * @return the new instance, or null when an instance already running on the reserved port is reused
+     */
+    ActorRef<ProcessSupervisor> startInstance(String toolName, Map<String, String> params) throws ServiceException {
         checkJavaAvailable();
         AiWorkspaceConfig.ToolDefinition def = findTool(toolName);
         // Dropping what has finished and reading what is left is one message: the port chosen
@@ -256,7 +266,7 @@ public class JvmBackend implements ServiceBackend {
         if (def.autoStart() && !list.isEmpty()) {
             for (ActorRef<ProcessSupervisor> s : list) s.tell(x -> x.stop(s));
             // The process of each is gone before its actor is closed.
-            for (ActorRef<ProcessSupervisor> s : list) awaitStopped(toolName, s);
+            for (ActorRef<ProcessSupervisor> s : list) awaitStopped(toolName, s, stoppedFuture(s));
             instances.removeAll(toolName);
             list = List.of();
         }
@@ -273,13 +283,14 @@ public class JvmBackend implements ServiceBackend {
                 && liveInstanceOn(toolName, def.port()) != null) {
             logger.info(toolName + " already running on reserved port " + def.port()
                 + " — reusing existing instance");
-            return;
+            return null;
         }
 
         int port = choosePort(def, params);
 
         ActorRef<ProcessSupervisor> instance = instances.add(new ProcessSupervisor(def, port, params));
         instance.tell(s -> s.start(instance));
+        return instance;
     }
 
 
@@ -311,14 +322,15 @@ public class JvmBackend implements ServiceBackend {
     }
 
     /** An instance as it was just before being restarted. */
-    private record Running(ActorRef<ProcessSupervisor> ref, int port, Map<String, String> params) {}
+    record Running(ActorRef<ProcessSupervisor> ref, int port, Map<String, String> params) {}
 
     /** How long a stopped instance's port may take to be released, and a started one to be ready. */
-    private static final long PORT_RELEASE_TIMEOUT_MS = 20_000;
-    private static final long READY_TIMEOUT_MS = 180_000;
+    static final long PORT_RELEASE_TIMEOUT_MS = 20_000;
+    static final long READY_TIMEOUT_MS = 180_000;
 
     @Override
-    public void restartAll(String toolName, java.util.function.Consumer<String> progress) throws ServiceException {
+    public void restartAll(String toolName, java.util.function.Consumer<String> progress,
+                           java.util.function.Consumer<java.util.Optional<String>> done) throws ServiceException {
         findTool(toolName);
         List<ActorRef<ProcessSupervisor>> list = instances.dropFinished(toolName);
         List<Running> running = new ArrayList<>();
@@ -330,75 +342,41 @@ public class JvmBackend implements ServiceBackend {
             throw new ServiceException("No running instance of " + toolName);
         }
         running.sort(java.util.Comparator.comparingInt(Running::port));
-
-        int n = 0;
-        for (Running r : running) {
-            n++;
-            String label = "[" + n + "/" + running.size() + "] " + toolName + ":" + r.port();
-            progress.accept(label + " stopping");
-            stopService(toolName, r.port());
-            // stop() signals the process and returns; the instance is STOPPED once the process has exited.
-            awaitStopped(toolName, r.ref());
-            awaitPortFree(toolName, r.port());
-
-            Map<String, String> params = new java.util.HashMap<>(r.params());
-            params.put("port", Integer.toString(r.port()));
-            progress.accept(label + " starting");
-            startService(toolName, params);
-            awaitReady(toolName, r.port());
-            progress.accept(label + " ready");
-        }
+        // The rest is messages: the run sends each instance its stop, and is told when it has stopped, when its port
+        // is free and when the new one is ready; nothing waits for any of them.
+        ActorRef<RestartRun> run = actors.actorSystem().actorOf(
+            "restart-" + toolName + "-" + java.util.UUID.randomUUID(),
+            new RestartRun(new RestartRun.Steps() {
+                @Override public boolean isPortFree(int port) { return JvmBackend.this.isPortFree(port); }
+                @Override public ActorRef<ProcessSupervisor> startInstance(String tool, Map<String, String> params)
+                        throws ServiceException {
+                    return JvmBackend.this.startInstance(tool, params);
+                }
+            }, toolName, running, progress, done, PORT_RELEASE_TIMEOUT_MS, READY_TIMEOUT_MS));
+        run.tell(r -> r.next(run));
     }
 
-    /** Waits until the instance has recorded that its process is gone; the actor answers meanwhile. */
-    private void awaitStopped(String toolName, ActorRef<ProcessSupervisor> ref) throws ServiceException {
-        long deadline = System.currentTimeMillis() + PORT_RELEASE_TIMEOUT_MS;
-        while (true) {
-            SessionState state = ref.ask(ProcessSupervisor::getState).join();
-            if (state == SessionState.STOPPED || state == SessionState.FAILED) return;
-            if (System.currentTimeMillis() > deadline) {
-                throw new ServiceException(toolName + " was asked to stop but is still " + state);
-            }
-            sleepQuietly(50);
-        }
+    /** Completed, inside the instance's actor, when it has recorded that its process is gone. */
+    static CompletableFuture<SessionState> stoppedFuture(ActorRef<ProcessSupervisor> ref) {
+        CompletableFuture<SessionState> stopped = new CompletableFuture<>();
+        ref.tell(s -> {
+            s.whenState(RestartRun::isFinished, stopped::complete);
+            s.stop(ref);
+        });
+        return stopped;
     }
 
-    private void awaitPortFree(String toolName, int port) throws ServiceException {
-        long deadline = System.currentTimeMillis() + PORT_RELEASE_TIMEOUT_MS;
-        while (!isPortFree(port)) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new ServiceException(toolName + ":" + port + " was stopped but its port is still in use");
-            }
-            sleepQuietly(200);
-        }
-    }
-
-    private void awaitReady(String toolName, int port) throws ServiceException {
-        long deadline = System.currentTimeMillis() + READY_TIMEOUT_MS;
-        while (true) {
-            SessionState state = instances.forTool(toolName).stream()
-                .filter(s -> s.ask(ProcessSupervisor::getPort).join() == port)
-                .map(s -> s.ask(ProcessSupervisor::getState).join())
-                .findFirst().orElse(null);
-            if (state == SessionState.READY) {
-                return;
-            }
-            if (state == null || state == SessionState.FAILED || state == SessionState.STOPPED) {
-                throw new ServiceException(toolName + ":" + port + " did not start again (" + state + ")");
-            }
-            if (System.currentTimeMillis() > deadline) {
-                throw new ServiceException(toolName + ":" + port + " was not ready within "
-                    + (READY_TIMEOUT_MS / 1000) + " seconds");
-            }
-            sleepQuietly(500);
-        }
-    }
-
-    private static void sleepQuietly(long ms) {
+    /** Joins the future {@link #stoppedFuture} gave, for as long as a stop may take. */
+    private static void awaitStopped(String toolName, ActorRef<ProcessSupervisor> ref,
+                                     CompletableFuture<SessionState> stopped) throws ServiceException {
         try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            stopped.get(PORT_RELEASE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new ServiceException(toolName + " was asked to stop but is still "
+                + ref.ask(ProcessSupervisor::getState).join());
+        } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new ServiceException(toolName + " could not be stopped: " + e);
         }
     }
 
@@ -699,8 +677,8 @@ public class JvmBackend implements ServiceBackend {
                 .redirectErrorStream(true)
                 .start();
             p.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
-            boolean exited = p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
-            if (exited && p.exitValue() == 0) return;
+            // The operating system completes this when java is gone; it is joined here, with a limit, and nothing polls.
+            if (p.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS).exitValue() == 0) return;
         } catch (Exception ignored) {
             // java not found in PATH — fall through to error
         }
