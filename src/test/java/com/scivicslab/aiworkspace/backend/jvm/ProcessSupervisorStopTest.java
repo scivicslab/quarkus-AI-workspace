@@ -97,10 +97,13 @@ class ProcessSupervisorStopTest {
         try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
             port = probe.getLocalPort();
         }
-        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        child = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        // The class path goes by the environment: a long argument list is not reported by ProcessHandle.Info.
+        ProcessBuilder holder = new ProcessBuilder(javaBin,
                 "com.scivicslab.aiworkspace.backend.jvm.PortHolder", Integer.toString(port), "x.jar")
-                .redirectErrorStream(true).start();
+                .redirectErrorStream(true);
+        holder.environment().put("CLASSPATH", System.getProperty("java.class.path"));
+        child = holder.start();
         assertThat(child.getInputStream().read()).as("the holder printed its first byte, so it listens").isGreaterThan(0);
 
         ActorRef<ProcessSupervisor> sup = system.actorOf("orphaned-port",

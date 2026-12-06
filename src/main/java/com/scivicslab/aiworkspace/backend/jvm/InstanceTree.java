@@ -74,8 +74,9 @@ public final class InstanceTree {
             if (state != null && !finished(state)) {
                 throw new IllegalStateException(name + " is " + state + "; a live instance is not replaced");
             }
-            // Someone else dropping the same instance owns it until it is closed: look again shortly.
-            if (!forget(step.old)) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+            // Someone else dropping the same instance owns it until it is closed: forget answers when it is, and
+            // the next look finds the name free.
+            forget(step.old).join();
         }
     }
 
@@ -101,7 +102,7 @@ public final class InstanceTree {
      */
     public List<ActorRef<ProcessSupervisor>> dropFinished(String tool) {
         for (Asked<SessionState> a : askEach(tool, ProcessSupervisor::getState)) {
-            if (finished(a.answer.join())) forget(a.ref);
+            if (finished(a.answer.join())) forget(a.ref).join();
         }
         return inRoot(() -> children(tool));
     }
@@ -115,7 +116,7 @@ public final class InstanceTree {
     public void removeAll(String tool) {
         for (Asked<SessionState> a : askEach(tool, ProcessSupervisor::getState)) {
             a.answer.join();
-            forget(a.ref);
+            forget(a.ref).join();
         }
     }
 
@@ -193,32 +194,45 @@ public final class InstanceTree {
      * handle behind the ones already queued is sent to it; (2) outside {@value #ROOT}, that message is waited for,
      * so everything sent to the instance before it was dropped has been handled (pojo-actor 4.8.0 discards what is
      * still queued when an actor closes, and never answers a message sent to a closed one); (3) it is closed.
-     * Returns false when another caller is already dropping it, and does nothing then.
+     * When another caller is already dropping it, this does nothing and answers with that caller's completion.
      * {@code close} takes the name out of the actor system and, from pojo-actor 4.6.0, out of the parent's
      * children too; the removals after it make sure of both whatever the version.
      */
-    private boolean forget(ActorRef<ProcessSupervisor> instance) {
+    private CompletableFuture<Void> forget(ActorRef<ProcessSupervisor> instance) {
         String name = instance.getName();
-        CompletableFuture<Object> drained = inRoot(() -> {
+        CompletableFuture<Void> mine = new CompletableFuture<>();
+        record Take(CompletableFuture<Void> alreadyDropping, CompletableFuture<Object> drained) {}
+        Take take = inRoot(() -> {
+            CompletableFuture<Void> other = dropping.get(name);
+            if (other != null) return new Take(other, null);
             // Whoever takes the name out of the children first owns the dropping; a second one would send a second
             // message that the first one's close discards.
             if (system.<ProcessSupervisor>getActor(name) != instance || !root.getNamesOfChildren().remove(name)) {
-                return null;
+                return new Take(CompletableFuture.completedFuture(null), null);
             }
-            return instance.isAlive() ? instance.ask(s -> null) : CompletableFuture.completedFuture(null);
+            dropping.put(name, mine);
+            return new Take(null, instance.isAlive() ? instance.ask(s -> null) : CompletableFuture.completedFuture(null));
         });
-        if (drained == null) return false;
-        drained.join();
+        if (take.alreadyDropping != null) return take.alreadyDropping;
+        take.drained.join();
         inRoot(() -> {
             if (system.<ProcessSupervisor>getActor(name) == instance) {
                 instance.close();
                 system.removeActor(name);
                 root.getNamesOfChildren().remove(name);
             }
+            dropping.remove(name);
             return null;
         });
-        return true;
+        mine.complete(null);
+        return mine;
     }
+
+    /**
+     * The instances being dropped now, by name, each with the future its dropper completes when it is closed. Read
+     * and written only inside messages to {@value #ROOT}, so one message at a time touches it.
+     */
+    private final java.util.Map<String, CompletableFuture<Void>> dropping = new java.util.HashMap<>();
 
     private static boolean finished(SessionState state) {
         return state == SessionState.STOPPED || state == SessionState.FAILED;

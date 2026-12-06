@@ -1,5 +1,6 @@
 package com.scivicslab.aiworkspace.backend.jvm;
 
+import com.scivicslab.aiworkspace.actor.Ticks;
 import com.scivicslab.aiworkspace.config.AiWorkspaceConfig;
 import com.scivicslab.aiworkspace.model.SessionState;
 import com.scivicslab.aiworkspace.model.SessionView;
@@ -40,8 +41,11 @@ public class ProcessSupervisor {
     private static final int LOG_BUFFER_SIZE = 500;
     private static final int PORT_CHECK_INTERVAL_MS = 2000;
     private static final int PORT_CHECK_MAX_ATTEMPTS = 60; // 120 seconds total
+    private static final int LOG_TAIL_INTERVAL_MS = 200;
+    private static final int LOG_FILE_WAIT_TICKS = 100;
+    private static final long STOP_GRACE_MS = 5_000;
 
-    /** How long waitForPort lets a started tool take to open its port before marking it FAILED. */
+    /** How long the port check lets a started tool take to open its port before marking it FAILED. */
     static int portCheckTimeoutSeconds() {
         return PORT_CHECK_MAX_ATTEMPTS * PORT_CHECK_INTERVAL_MS / 1000;
     }
@@ -65,6 +69,13 @@ public class ProcessSupervisor {
     private ProcessHandle adoptedHandle;
     private SessionState state = SessionState.STOPPED;
     private boolean stopping = false;
+    // What the clock (Ticks) is sending this actor, and how far each has got; all touched by this actor's messages only.
+    private String portTicker;
+    private int portChecks;
+    private String tailTicker;
+    private int tailWaits;
+    private RandomAccessFile tail;
+    private String killTicker;
     private String cachedAccessUrl;
 
     /**
@@ -244,18 +255,6 @@ public class ProcessSupervisor {
         return supervisor;
     }
 
-    private void watchAdoptedProcess(ActorRef<ProcessSupervisor> self) {
-        ProcessHandle handle = self.ask(s -> s.adoptedHandle).join();
-        if (handle == null) return;
-        try {
-            handle.onExit().get();
-        } catch (Exception e) {
-            Thread.currentThread().interrupt();
-            return;
-        }
-        self.tell(s -> s.adoptedProcessExited(handle.pid()));
-    }
-
     /** An instance this portal adopted rather than started has exited. */
     void adoptedProcessExited(long pid) {
         if (stopping || state != SessionState.READY) return;
@@ -317,10 +316,11 @@ public class ProcessSupervisor {
             }
             state = SessionState.STARTING;
 
-            // Waiting is what these two do, so they stay on virtual threads. What they learn,
-            // they tell the actor (ActorBasedState_260907_oo01).
-            Thread.ofVirtual().start(() -> tailLogFile(self));
-            Thread.ofVirtual().start(() -> waitForPort(self));
+            // Neither watch is a thread: the clock sends this actor a message at each interval, and the message
+            // looks once and returns (ActorBasedState_260907_oo01).
+            beginTailing(self);
+            portChecks = 0;
+            portTicker = Ticks.every(self, PORT_CHECK_INTERVAL_MS, s -> s.checkPort(self));
 
             logger.info("Started " + config.name() + " on port " + port
                 + (launchParams.isEmpty() ? "" : " params=" + launchParams));
@@ -338,64 +338,78 @@ public class ProcessSupervisor {
      * not exist until the object they watch has been wrapped in one.
      */
     public void watchAdopted(ActorRef<ProcessSupervisor> self) {
-        Thread.ofVirtual().start(() -> tailLogFile(self));
-        Thread.ofVirtual().start(() -> watchAdoptedProcess(self));
+        beginTailing(self);
+        ProcessHandle handle = adoptedHandle;
+        if (handle == null) return;
+        // The operating system completes this when the process is gone; the actor is told, and nothing waits.
+        handle.onExit().thenAccept(h -> self.tell(s -> s.adoptedProcessExited(h.pid())));
     }
 
     /**
-     * Asks the instance to stop: the signal is sent here, in the actor, and the wait for the process to
-     * exit happens on a virtual thread, so this actor keeps answering meanwhile. The state becomes
-     * {@code STOPPED} when that thread tells {@link #stopped()}, that is, once the process is gone.
+     * Asks the instance to stop: the signal is sent here, in the actor, and the process's exit comes back as a
+     * message ({@link #stopped()}), so this actor keeps answering meanwhile. The state becomes {@code STOPPED}
+     * once the process is gone. A process that has not left five seconds after the signal is forced, by a
+     * message the clock sends then.
+     *
+     * <p>When nothing this actor tracks is alive, the instance may still be holding its port: the process that
+     * started it can end while the tool it started lives on (2026-12-06, html-saurus on 28001). The listener on the
+     * port is then stopped too, if it is running this tool's jar.</p>
      */
     public void stop(ActorRef<ProcessSupervisor> self) {
-        deregisterFromK8sPups();
+        deregisterFromK8sPups(self);
         stopping = true;
+        Ticks.cancel(portTicker);
         InstanceRecords.delete(InstanceRecords.DEFAULT_DIR, config.name(), port);
 
         if (process != null && process.isAlive()) {
-            // Destroy descendants first (java child under setsid --wait does not
-            // receive signals sent to setsid itself).
-            process.toHandle().descendants().forEach(ProcessHandle::destroy);
-            process.destroy();
-            Process p = process;
-            Thread.ofVirtual().start(() -> awaitExitOf(self, p));
+            terminate(self, process.toHandle());
         } else if (adoptedHandle != null && adoptedHandle.isAlive()) {
-            adoptedHandle.destroy();
-            ProcessHandle h = adoptedHandle;
-            Thread.ofVirtual().start(() -> awaitExitOf(self, h));
+            terminate(self, adoptedHandle);
         } else {
-            logger.info(config.name() + ":" + port + " is not running");
-            stopped();
-        }
-    }
-
-    /** Waits up to 5 seconds for a started process to exit, forces it if it did not, then tells the actor. */
-    private static void awaitExitOf(ActorRef<ProcessSupervisor> self, Process p) {
-        try {
-            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                p.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
-                p.destroyForcibly();
+            ProcessHandle holder = PortOwner.handleOn(port).filter(this::runsThisTool).orElse(null);
+            if (holder != null) {
+                logger.info(config.name() + ":" + port + " is held by PID " + holder.pid()
+                    + ", which this portal was not tracking; stopping it");
+                terminate(self, holder);
+            } else {
+                logger.info(config.name() + ":" + port + " is not running");
+                stopped();
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            self.tell(ProcessSupervisor::stopped);
         }
     }
 
-    /** The same wait for an adopted process, whose exit is watched through its handle. */
-    private static void awaitExitOf(ActorRef<ProcessSupervisor> self, ProcessHandle h) {
-        try {
-            h.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (Exception e) {
-            h.destroyForcibly();
-        } finally {
-            self.tell(ProcessSupervisor::stopped);
-        }
+    /** Whether {@code handle} is a process of the same user running this tool's jar. */
+    private boolean runsThisTool(ProcessHandle handle) {
+        String user = System.getProperty("user.name");
+        if (user != null && !user.equals(handle.info().user().orElse(null))) return false;
+        String jar = resolveJarPath(expandEnvVars(config.jar()));
+        return jar != null && !jar.isBlank()
+            && JvmBackend.jarMatches(jar, handle.info().arguments().orElse(new String[0]));
+    }
+
+    /**
+     * Signals {@code handle}'s tree to end. Its exit is told to this actor; if it is still there after the
+     * grace period, a second message forces it. (A child under {@code setsid --wait} does not receive the
+     * signal sent to {@code setsid} itself, so the descendants are signalled first.)
+     */
+    private void terminate(ActorRef<ProcessSupervisor> self, ProcessHandle handle) {
+        handle.descendants().forEach(ProcessHandle::destroy);
+        handle.destroy();
+        handle.onExit().thenAccept(h -> self.tell(ProcessSupervisor::stopped));
+        killTicker = Ticks.after(self, STOP_GRACE_MS, s -> s.force(handle));
+    }
+
+    /** The grace period is over: whatever of the process is still alive is killed. Its exit is told as before. */
+    void force(ProcessHandle handle) {
+        handle.descendants().forEach(ProcessHandle::destroyForcibly);
+        handle.destroyForcibly();
     }
 
     /** The process is gone (or never ran): the instance is stopped. */
     void stopped() {
+        Ticks.cancel(killTicker);
+        Ticks.cancel(portTicker);
+        endTailing();
         state = SessionState.STOPPED;
         logger.info("Stopped " + config.name() + ":" + port);
     }
@@ -567,32 +581,28 @@ public class ProcessSupervisor {
     }
 
     /**
-     * Watches for the child's port to open, on a virtual thread.
+     * One look at whether the child's port has opened, sent by the clock every {@code PORT_CHECK_INTERVAL_MS}
+     * from {@link #start}.
      *
-     * <p>The two things this decides — that the child died before opening its port, and that it is
-     * READY — are told to the actor rather than assigned here. Assigning here is what let a stop
-     * land between reading {@code stopping} and writing {@code READY}, marking a stopping instance
-     * ready ({@code ActorBasedState_260907_oo01}).
+     * <p>Deciding that the child died before opening its port, that it is READY, or that it took too long are
+     * all done here, in the actor, so a stop cannot land between reading {@code stopping} and writing
+     * {@code READY}, which is what once marked a stopping instance ready ({@code ActorBasedState_260907_oo01}).
      */
-    private void waitForPort(ActorRef<ProcessSupervisor> self) {
-        for (int attempt = 0; attempt < PORT_CHECK_MAX_ATTEMPTS; attempt++) {
-            if (self.ask(s -> s.stopping).join()) return;
-            if (!self.ask(ProcessSupervisor::isProcessAlive).join()) {
-                self.tell(s -> s.diedBeforePortOpened());
-                return;
-            }
-            if (isTcpPortOpen(port)) {
-                self.tell(s -> s.portOpened(self));
-                return;
-            }
-            try {
-                Thread.sleep(PORT_CHECK_INTERVAL_MS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
+    void checkPort(ActorRef<ProcessSupervisor> self) {
+        if (stopping || state != SessionState.STARTING) {
+            Ticks.cancel(portTicker);
+            return;
         }
-        self.tell(ProcessSupervisor::timedOutWaitingForPort);
+        if (!isProcessAlive()) {
+            Ticks.cancel(portTicker);
+            diedBeforePortOpened();
+        } else if (isTcpPortOpen(port)) {
+            Ticks.cancel(portTicker);
+            portOpened(self);
+        } else if (++portChecks >= PORT_CHECK_MAX_ATTEMPTS) {
+            Ticks.cancel(portTicker);
+            timedOutWaitingForPort();
+        }
     }
 
     /** The child exited before its port ever opened. */
@@ -623,54 +633,55 @@ public class ProcessSupervisor {
         state = SessionState.FAILED;
     }
 
+    /** Starts the clock that reads the log file's new lines. */
+    private void beginTailing(ActorRef<ProcessSupervisor> self) {
+        tailWaits = 0;
+        tailTicker = Ticks.every(self, LOG_TAIL_INTERVAL_MS, s -> s.readLogTail());
+    }
+
     /**
-     * Tails the log file, adding lines to the log buffer.
+     * Reads what the child has written to its log file since the last look, into the log buffer.
      *
-     * Uses RandomAccessFile so that when readLine() returns null (EOF on a
-     * growing file), the next call will pick up newly written bytes once
-     * the child process has written more. This is the standard "tail -f" pattern.
-     *
-     * This method runs in a virtual thread and exits when:
-     * - stopping is true (explicit stop requested), OR
-     * - the process is no longer alive and no new data appears in the file
+     * <p>Sent by the clock. A {@code RandomAccessFile} is kept open between looks so that a line read at the end
+     * of the file is followed by the next ones once the child writes them (the "tail -f" pattern). The tailing
+     * ends after a look that finds the instance stopping or its process gone: that look has just read to the end
+     * of the file, so the last lines are in.</p>
      */
-    private void tailLogFile(ActorRef<ProcessSupervisor> self) {
-        File file = self.ask(s -> s.logFile).join();
-        if (file == null) return;
-
-        // Wait for the log file to be created by the child process
-        for (int i = 0; i < 100 && !file.exists(); i++) {
-            if (self.ask(s -> s.stopping).join()) return;
-            try { Thread.sleep(100); } catch (InterruptedException e) { return; }
-        }
-        if (!file.exists()) return;
-
-        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-            while (true) {
-                String line = raf.readLine();
-                if (line != null) {
-                    String read = line;
-                    self.tell(s -> s.addToLogBuffer(read));
-                } else {
-                    // EOF on the current file content
-                    if (self.ask(s -> s.stopping).join()) break;
-                    if (!self.ask(ProcessSupervisor::isProcessAlive).join()) {
-                        // Process has exited — drain any remaining lines
-                        Thread.sleep(300);
-                        while ((line = raf.readLine()) != null) {
-                            String remaining = line;
-                            self.tell(s -> s.addToLogBuffer(remaining));
-                        }
-                        break;
-                    }
-                    try { Thread.sleep(200); } catch (InterruptedException e) { break; }
+    void readLogTail() {
+        try {
+            if (tail == null) {
+                if (logFile == null) {
+                    endTailing();
+                    return;
                 }
+                if (!logFile.exists()) {
+                    if (stopping || ++tailWaits > LOG_FILE_WAIT_TICKS) endTailing();
+                    return;
+                }
+                tail = new RandomAccessFile(logFile, "r");
             }
+            String line;
+            while ((line = tail.readLine()) != null) {
+                addToLogBuffer(line);
+            }
+            if (stopping || !isProcessAlive()) endTailing();
         } catch (Exception e) {
-            if (!self.ask(s -> s.stopping).join()) {
-                logger.fine("Log tailing ended for " + config.name() + ":" + port
-                    + " (" + e.getMessage() + ")");
+            if (!stopping) {
+                logger.fine("Log tailing ended for " + config.name() + ":" + port + " (" + e.getMessage() + ")");
             }
+            endTailing();
+        }
+    }
+
+    private void endTailing() {
+        Ticks.cancel(tailTicker);
+        if (tail != null) {
+            try {
+                tail.close();
+            } catch (IOException ignored) {
+                // Nothing is lost: the file was only read.
+            }
+            tail = null;
         }
     }
 
@@ -810,42 +821,44 @@ public class ProcessSupervisor {
         if (controllerUrl == null || sessionId == null) return;
 
         String body = "{\"toolName\":\"" + config.name() + "\",\"port\":" + port + "}";
-        try {
-            HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(controllerUrl + "/api/sub-tool/" + sessionId))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-            httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                .thenAccept(r -> {
-                    if (r.statusCode() == 200) {
-                        String url = null;
-                        String responseBody = r.body();
-                        int idx = responseBody.indexOf("\"accessUrl\"");
-                        if (idx >= 0) {
-                            int start = responseBody.indexOf("\"", idx + 11) + 1;
-                            int end = responseBody.indexOf("\"", start);
-                            if (start > 0 && end > start) {
-                                url = responseBody.substring(start, end);
-                            }
+        String toolName = config.name();
+        int toolPort = port;
+        // The request waits for the controller, so it runs on the managed pool and not in this actor's loop. It
+        // touches nothing of this object but the thread-safe client; the result goes back as a message.
+        self.tell(s -> {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(controllerUrl + "/api/sub-tool/" + sessionId))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+                HttpResponse<String> r = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() == 200) {
+                    String url = null;
+                    String responseBody = r.body();
+                    int idx = responseBody.indexOf("\"accessUrl\"");
+                    if (idx >= 0) {
+                        int start = responseBody.indexOf("\"", idx + 11) + 1;
+                        int end = responseBody.indexOf("\"", start);
+                        if (start > 0 && end > start) {
+                            url = responseBody.substring(start, end);
                         }
-                        // The callback runs on the HTTP client's thread: the result goes to the actor.
-                        String accessUrl = url;
-                        self.tell(s -> s.k8sPupsRegistered(accessUrl));
-                    } else {
-                        logger.warning("K8sPups registration returned HTTP " + r.statusCode()
-                            + " for " + config.name() + ":" + port);
                     }
-                })
-                .exceptionally(e -> {
-                    logger.warning("K8sPups registration failed for " + config.name()
-                        + ":" + port + ": " + e.getMessage());
-                    return null;
-                });
-        } catch (Exception e) {
-            logger.warning("K8sPups registration failed for " + config.name()
-                + ":" + port + ": " + e.getMessage());
-        }
+                    String accessUrl = url;
+                    self.tell(t -> t.k8sPupsRegistered(accessUrl));
+                } else {
+                    logger.warning("K8sPups registration returned HTTP " + r.statusCode()
+                        + " for " + toolName + ":" + toolPort);
+                }
+            } catch (Exception e) {
+                logger.warning("K8sPups registration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
+            }
+        }, pool(self));
+    }
+
+    /** The managed thread pool of the system this actor lives in. */
+    private static java.util.concurrent.ExecutorService pool(ActorRef<ProcessSupervisor> self) {
+        return self.system().getManagedThreadPool();
     }
 
     /** The k8s-pups controller accepted the registration; keeps the access URL it answered with, if any. */
@@ -854,29 +867,25 @@ public class ProcessSupervisor {
         logger.info("K8sPups registered: " + config.name() + ":" + port + " → " + cachedAccessUrl);
     }
 
-    private void deregisterFromK8sPups() {
+    private void deregisterFromK8sPups(ActorRef<ProcessSupervisor> self) {
         String controllerUrl = pupsControllerUrl();
         String sessionId = pupsSessionId();
         if (controllerUrl == null || sessionId == null) return;
 
         cachedAccessUrl = null;
-        try {
-            HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(controllerUrl + "/api/sub-tool/" + sessionId
-                    + "/" + config.name() + "/" + port))
-                .DELETE()
-                .build();
-            httpClient.sendAsync(req, HttpResponse.BodyHandlers.discarding())
-                .thenAccept(r -> logger.info("K8sPups deregistered: " + config.name()
-                    + ":" + port + " (HTTP " + r.statusCode() + ")"))
-                .exceptionally(e -> {
-                    logger.warning("K8sPups deregistration failed for " + config.name()
-                        + ":" + port + ": " + e.getMessage());
-                    return null;
-                });
-        } catch (Exception e) {
-            logger.warning("K8sPups deregistration failed for " + config.name()
-                + ":" + port + ": " + e.getMessage());
-        }
+        String toolName = config.name();
+        int toolPort = port;
+        self.tell(s -> {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(controllerUrl + "/api/sub-tool/" + sessionId + "/" + toolName + "/" + toolPort))
+                    .DELETE()
+                    .build();
+                HttpResponse<Void> r = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+                logger.info("K8sPups deregistered: " + toolName + ":" + toolPort + " (HTTP " + r.statusCode() + ")");
+            } catch (Exception e) {
+                logger.warning("K8sPups deregistration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
+            }
+        }, pool(self));
     }
 }
