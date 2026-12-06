@@ -43,8 +43,12 @@ public class RestartAllService {
             return Optional.empty();
         }
         ActorRef<BuildJobActor> job = actors.newBuildJob(UUID.randomUUID().toString(), toolName);
-        // Looking the instances up asks other actors and may wait for them, so it runs on the managed pool.
-        job.tell(j -> run(job, toolName, backend, actors.restartGuard()), actors.actorSystem().getManagedThreadPool());
+        // Looking the instances up asks other actors and may wait for them, so it runs on a virtual thread of its own
+        // (askNow), which may block. It touches the job only by messages to it, so the job's queue stays free.
+        job.askNow(j -> {
+            run(job, toolName, backend, actors.restartGuard());
+            return null;
+        });
         return Optional.of(job);
     }
 

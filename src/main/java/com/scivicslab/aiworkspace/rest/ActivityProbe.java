@@ -65,13 +65,15 @@ public class ActivityProbe {
      * @return one entry per key; a tool that did not answer maps to {@link Activity#none()}
      */
     public Map<String, Activity> askAll(Map<String, String> urls) {
-        Map<String, CompletableFuture<Activity>> inFlight = new LinkedHashMap<>();
+        Map<String, CompletableFuture<HttpResponse<String>>> inFlight = new LinkedHashMap<>();
         urls.forEach((key, base) -> inFlight.put(key, ask(base)));
 
         Map<String, Activity> out = new LinkedHashMap<>();
         inFlight.forEach((key, future) -> {
             try {
-                out.put(key, future.get(TIMEOUT.toMillis() + 500, java.util.concurrent.TimeUnit.MILLISECONDS));
+                HttpResponse<String> r = future == null ? null
+                        : future.get(TIMEOUT.toMillis() + 500, java.util.concurrent.TimeUnit.MILLISECONDS);
+                out.put(key, r != null && r.statusCode() == 200 ? parse(r.body()) : Activity.none());
             } catch (Exception e) {
                 out.put(key, Activity.none());
             }
@@ -79,19 +81,20 @@ public class ActivityProbe {
         return out;
     }
 
-    /** Asks one tool, answering {@link Activity#none()} for anything that is not a clean reply. */
-    private CompletableFuture<Activity> ask(String baseUrl) {
+    /**
+     * Starts the question to one tool; the answer is the reply, read by the caller, or {@code null} when the
+     * question could not even be made.
+     */
+    private CompletableFuture<HttpResponse<String>> ask(String baseUrl) {
         String url = baseUrl.endsWith("/") ? baseUrl + "api/activity" : baseUrl + "/api/activity";
         HttpRequest request;
         try {
             request = HttpRequest.newBuilder(URI.create(url)).GET().timeout(TIMEOUT).build();
         } catch (Exception e) {
-            return CompletableFuture.completedFuture(Activity.none());
+            return null;
         }
-        // The call blocks, so it is made by the gateway actor on the managed pool; the answer is its future.
-        return actors.httpGateway().ask(g -> g.probe(request), actors.actorSystem().getManagedThreadPool())
-                .thenApply(r -> r.statusCode() == 200 ? parse(r.body()) : Activity.none())
-                .exceptionally(e -> Activity.none());
+        // The gateway actor makes the call on a virtual thread of its own (askNow), so every tool is asked at once.
+        return actors.httpGateway().askNow(g -> g.probe(request));
     }
 
     /**

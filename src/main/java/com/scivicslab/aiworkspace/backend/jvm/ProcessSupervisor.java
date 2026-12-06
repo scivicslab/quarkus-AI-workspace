@@ -374,8 +374,13 @@ public class ProcessSupervisor {
         beginTailing(self);
         ProcessHandle handle = adoptedHandle;
         if (handle == null) return;
-        // The operating system completes this when the process is gone; the actor is told, and nothing waits.
-        handle.onExit().thenAccept(h -> self.tell(s -> s.adoptedProcessExited(h.pid())));
+        // A virtual thread of the actor's (askNow) waits for the process to be gone, which costs no real thread;
+        // then the actor is told by a message.
+        self.askNow(s -> {
+            handle.onExit().join();
+            self.tell(t -> t.adoptedProcessExited(handle.pid()));
+            return null;
+        });
     }
 
     /**
@@ -428,7 +433,11 @@ public class ProcessSupervisor {
     private void terminate(ActorRef<ProcessSupervisor> self, ProcessHandle handle) {
         handle.descendants().forEach(ProcessHandle::destroy);
         handle.destroy();
-        handle.onExit().thenAccept(h -> self.tell(ProcessSupervisor::stopped));
+        self.askNow(s -> {
+            handle.onExit().join();   // a virtual thread waits; the exit is then told to the actor as a message
+            self.tell(ProcessSupervisor::stopped);
+            return null;
+        });
         killTicker = Ticks.after(self, STOP_GRACE_MS, s -> s.force(handle));
     }
 
@@ -856,9 +865,9 @@ public class ProcessSupervisor {
         String body = "{\"toolName\":\"" + config.name() + "\",\"port\":" + port + "}";
         String toolName = config.name();
         int toolPort = port;
-        // The request waits for the controller, so it runs on the managed pool and not in this actor's loop. It
+        // The request waits for the controller, so it runs on its own virtual thread (askNow) and not in this actor's loop. It
         // touches nothing of this object but the thread-safe client; the result goes back as a message.
-        self.tell(s -> {
+        self.askNow(s -> {
             try {
                 HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(controllerUrl + "/api/sub-tool/" + sessionId))
@@ -886,7 +895,8 @@ public class ProcessSupervisor {
             } catch (Exception e) {
                 logger.warning("K8sPups registration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
             }
-        }, self.system().getManagedThreadPool());
+            return null;
+        });
     }
 
     /** The k8s-pups controller accepted the registration; keeps the access URL it answered with, if any. */
@@ -903,7 +913,7 @@ public class ProcessSupervisor {
         cachedAccessUrl = null;
         String toolName = config.name();
         int toolPort = port;
-        self.tell(s -> {
+        self.askNow(s -> {
             try {
                 HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(controllerUrl + "/api/sub-tool/" + sessionId + "/" + toolName + "/" + toolPort))
@@ -914,6 +924,7 @@ public class ProcessSupervisor {
             } catch (Exception e) {
                 logger.warning("K8sPups deregistration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
             }
-        }, self.system().getManagedThreadPool());
+            return null;
+        });
     }
 }

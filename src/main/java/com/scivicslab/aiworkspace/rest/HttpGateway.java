@@ -10,10 +10,11 @@ import java.time.Duration;
 /**
  * The portal's way out to HTTP: the one place that holds its clients and makes a blocking call.
  *
- * <p>It is the body of the actor {@code http-gateway}. A caller sends a call with the managed pool
- * ({@code gateway.ask(g -> g.proxy(request), pool)}), so the call blocks a pool thread, which is what that pool is
- * for, and the answer comes back as the {@code CompletableFuture} {@code ask} returns, to be composed in place.
- * The clients are thread-safe and the object holds nothing else, so calls on the pool need no queue.</p>
+ * <p>It is the body of the actor {@code http-gateway}. A caller sends a call with {@code askNow}
+ * ({@code gateway.askNow(g -> g.proxy(request)).get()}): the call runs on a new virtual thread, which blocks on the
+ * network without holding a real thread, and the caller waits on the future it gets back, on a virtual thread of its
+ * own. The managed pool is not used: it is for computation, not for waiting on I/O. The clients are thread-safe and the
+ * object holds nothing else, so calls need no queue.</p>
  */
 public final class HttpGateway {
 

@@ -124,7 +124,7 @@ public class AiWorkspaceActorSystem {
         return java.util.Optional.ofNullable(actorSystem.<BuildJobActor>getActor(name));
     }
 
-    /** Where the portal's blocking HTTP calls are made; send them with the system's managed thread pool. */
+    /** Where the portal's blocking HTTP calls are made; send them with askNow, which waits on a virtual thread. */
     public ActorRef<com.scivicslab.aiworkspace.rest.HttpGateway> httpGateway() {
         return httpGateway;
     }

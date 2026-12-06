@@ -114,10 +114,13 @@ public class SnapshotBuildService {
         String jobId = UUID.randomUUID().toString();
         ActorRef<BuildJobActor> job = actors.newBuildJob(jobId, tool);
         List<String> companions = companionJars == null ? List.of() : companionJars;
-        // The build is heavy and waits for Maven, so it runs on the actor system's managed pool, not in the job's
-        // message loop. What it learns along the way it tells the actor; it never writes the state itself.
-        job.tell(j -> run(job, githubRepo, jarFileName, companions, artifactBase, branch),
-            actors.actorSystem().getManagedThreadPool());
+        // The build waits for Maven and git, so it runs on a virtual thread of its own (askNow), not in the job's
+        // message loop and not on a real thread of the managed pool, which is for computation. What it learns along
+        // the way it tells the actor; it never writes the state itself.
+        job.askNow(j -> {
+            run(job, githubRepo, jarFileName, companions, artifactBase, branch);
+            return null;
+        });
         return job;
     }
 
@@ -127,7 +130,7 @@ public class SnapshotBuildService {
     }
 
     // ---------------------------------------------------------------
-    // Build pipeline (managed thread pool)
+    // Build pipeline (virtual threads)
     // ---------------------------------------------------------------
 
     private void run(ActorRef<BuildJobActor> job, String githubRepo, String jarFileName,
