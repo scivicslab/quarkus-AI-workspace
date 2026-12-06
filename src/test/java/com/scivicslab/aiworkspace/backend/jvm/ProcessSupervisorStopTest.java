@@ -3,6 +3,7 @@ package com.scivicslab.aiworkspace.backend.jvm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +82,36 @@ class ProcessSupervisorStopTest {
         waitUntil(() -> sup.ask(ProcessSupervisor::getState).join() == SessionState.STOPPED, Duration.ofSeconds(15));
         assertThat(sup.ask(ProcessSupervisor::getState).join()).isEqualTo(SessionState.STOPPED);
         assertThat(child.isAlive()).isFalse();
+    }
+
+    /**
+     * The incident of 2026-12-06 09:03: the tracked process object was gone while the tool still held its port, so a
+     * stop found nothing alive, recorded STOPPED, and the restart that followed timed out on a port still in use.
+     * Here the tracked pid belongs to a process that has already exited, and a separate process listens on the port.
+     */
+    @Test
+    void aStopWhoseTrackedProcessIsGoneStillEndsTheProcessHoldingThePort() throws Exception {
+        Process finished = new ProcessBuilder("true").start();
+        finished.waitFor();
+        int port;
+        try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
+            port = probe.getLocalPort();
+        }
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        child = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
+                "com.scivicslab.aiworkspace.backend.jvm.PortHolder", Integer.toString(port), "x.jar")
+                .redirectErrorStream(true).start();
+        assertThat(child.getInputStream().read()).as("the holder printed its first byte, so it listens").isGreaterThan(0);
+
+        ActorRef<ProcessSupervisor> sup = system.actorOf("orphaned-port",
+                ProcessSupervisor.adopt(tool(), port, finished.pid()));
+        assertThat(sup.ask(ProcessSupervisor::getState).join()).isEqualTo(SessionState.READY);
+
+        sup.tell(s -> s.stop(sup));
+        waitUntil(() -> sup.ask(ProcessSupervisor::getState).join() == SessionState.STOPPED, Duration.ofSeconds(10));
+
+        assertThat(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS))
+                .as("the process that held the port was ended by the stop").isTrue();
     }
 
     @Test
