@@ -19,12 +19,17 @@ final class E2eWait {
     private E2eWait() {}
 
     /** Returns after {@code ms}. */
-    static void pause(long ms) throws Exception {
+    static void pause(long ms) {
         CompletableFuture<Void> done = new CompletableFuture<>();
         ActorRef<CompletableFuture<Void>> clock = SYSTEM.actorOf("pause-" + UUID.randomUUID(), done);
         Ticks.after(clock, ms, f -> f.complete(null));
-        done.get();
-        clock.close();
+        try {
+            done.get();
+        } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException("pause interrupted", e);
+        } finally {
+            clock.close();
+        }
     }
 
     /**
