@@ -142,7 +142,7 @@ public final class SnapshotBuildE2E {
             pb.environment().putAll(env);
             Process p = pb.start();
             p.getInputStream().readAllBytes(); // drain so the process can exit
-            return p.waitFor() == 0;
+            return p.onExit().get(60, java.util.concurrent.TimeUnit.SECONDS).exitValue() == 0;
         } catch (Exception e) {
             return false;
         }
@@ -150,16 +150,17 @@ public final class SnapshotBuildE2E {
 
     private static BuildJobActor.State awaitTerminal(
             SnapshotBuildService svc, String jobId, Duration timeout) throws InterruptedException {
-        Instant deadline = Instant.now().plus(timeout);
-        while (Instant.now().isBefore(deadline)) {
-            ActorRef<BuildJobActor> job = svc.get(jobId).orElseThrow();
-            BuildJobActor.State state = job.ask(BuildJobActor::state).join();
-            if (state != BuildJobActor.State.RUNNING) {
-                return state;
-            }
-            Thread.sleep(2000);
+        // The job tells when it ends; nothing here looks again and again.
+        java.util.concurrent.CompletableFuture<BuildJobActor.State> ended = new java.util.concurrent.CompletableFuture<>();
+        ActorRef<BuildJobActor> job = svc.get(jobId).orElseThrow();
+        job.tell(j -> j.whenEnded(ended::complete));
+        try {
+            return ended.get(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            return BuildJobActor.State.RUNNING; // timed out
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
         }
-        return BuildJobActor.State.RUNNING; // timed out
     }
 
     private static void deleteRecursively(Path root) {

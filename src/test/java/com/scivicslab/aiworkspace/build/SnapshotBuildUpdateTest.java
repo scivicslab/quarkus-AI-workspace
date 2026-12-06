@@ -40,7 +40,7 @@ class SnapshotBuildUpdateTest {
         try (var r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             while (r.readLine() != null) { /* drained so the process is not blocked on a full pipe */ }
         }
-        return p.waitFor();
+        return p.onExit().get(60, java.util.concurrent.TimeUnit.SECONDS).exitValue();
     }
 
     /** Runs a command that is setup rather than the thing under test, and insists it worked. */
@@ -55,7 +55,7 @@ class SnapshotBuildUpdateTest {
         try (var r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             out = r.readLine();
         }
-        return p.waitFor() == 0 ? out : null;
+        return p.onExit().get(60, java.util.concurrent.TimeUnit.SECONDS).exitValue() == 0 ? out : null;
     }
 
     @BeforeEach

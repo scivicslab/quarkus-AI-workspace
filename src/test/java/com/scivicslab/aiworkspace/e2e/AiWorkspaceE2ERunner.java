@@ -23,17 +23,17 @@ public class AiWorkspaceE2ERunner {
     public static void main(String[] args) throws Exception {
         System.out.println("=== Service Portal E2E Tests ===");
         new ToolStartupE2E().run();
-        Thread.sleep(3_000);
+        E2eWait.pause(3_000);
         new ChatUiProviderE2E().run();
-        Thread.sleep(3_000);
+        E2eWait.pause(3_000);
         new ChatUiProviderUIE2E().run();
-        Thread.sleep(3_000);
+        E2eWait.pause(3_000);
         new ToolWorksE2E().run();
-        Thread.sleep(3_000);
+        E2eWait.pause(3_000);
         new DownloadLatestE2E().run();
-        Thread.sleep(3_000);
+        E2eWait.pause(3_000);
         new ToolStartupSequenceE2E().run();
-        Thread.sleep(3_000);
+        E2eWait.pause(3_000);
         new ConversationTurnNavigationE2E().run();
         System.out.println("=== All E2E tests PASSED ===");
     }

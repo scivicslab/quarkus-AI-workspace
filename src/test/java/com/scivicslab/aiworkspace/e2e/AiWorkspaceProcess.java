@@ -126,8 +126,7 @@ public class AiWorkspaceProcess {
     }
 
     private void waitForReady(long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        Boolean up = E2eWait.until(500, timeoutMs, () -> {
             if (!process.isAlive()) {
                 throw new IllegalStateException(
                     "quarkus-AI-workspace died during startup. Log: " + logFile.getAbsolutePath());
@@ -137,12 +136,12 @@ public class AiWorkspaceProcess {
                     new URL("http://localhost:" + port + "/api/status").openConnection();
                 conn.setConnectTimeout(500);
                 conn.setReadTimeout(500);
-                if (conn.getResponseCode() == 200) return;
+                if (conn.getResponseCode() == 200) return Boolean.TRUE;
             } catch (IOException ignored) {
             }
-            Thread.sleep(500);
-        }
-        throw new IllegalStateException(
+            return null;
+        });
+        if (up == null) throw new IllegalStateException(
             "quarkus-AI-workspace did not respond within " + timeoutMs + "ms");
     }
 
@@ -155,9 +154,11 @@ public class AiWorkspaceProcess {
         // Kill all descendants recursively, then the portal itself.
         killDescendants(pid);
         process.destroyForcibly();
-        try { process.waitFor(); } catch (InterruptedException ignored) {}
-        // Brief pause to let the OS release bound ports.
-        try { Thread.sleep(1_500); } catch (InterruptedException ignored) {}
+        try {
+            process.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS);
+            // Brief pause to let the OS release bound ports.
+            E2eWait.pause(1_500);
+        } catch (Exception ignored) {}
     }
 
     private static void killDescendants(long pid) {
@@ -166,7 +167,7 @@ public class AiWorkspaceProcess {
             Process pgrep = new ProcessBuilder("pgrep", "-P", String.valueOf(pid))
                 .start();
             String out = new String(pgrep.getInputStream().readAllBytes()).trim();
-            pgrep.waitFor();
+            pgrep.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS);
             if (!out.isEmpty()) {
                 for (String childPid : out.split("\\s+")) {
                     try { killDescendants(Long.parseLong(childPid.trim())); }
@@ -175,7 +176,7 @@ public class AiWorkspaceProcess {
             }
         } catch (Exception ignored) {}
         try {
-            new ProcessBuilder("kill", "-9", String.valueOf(pid)).start().waitFor();
+            new ProcessBuilder("kill", "-9", String.valueOf(pid)).start().onExit().get(10, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Exception ignored) {}
     }
 

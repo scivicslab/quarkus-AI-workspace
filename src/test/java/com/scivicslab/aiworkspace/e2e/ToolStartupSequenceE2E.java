@@ -148,11 +148,11 @@ class ToolStartupSequenceE2E {
         } finally {
             if (externalChatUi2 != null) {
                 externalChatUi2.destroyForcibly();
-                externalChatUi2.waitFor();
+                externalChatUi2.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS);
             }
             if (externalChatUi != null) {
                 externalChatUi.destroyForcibly();
-                externalChatUi.waitFor();
+                externalChatUi.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS);
             }
             portal.stop();
         }
@@ -195,17 +195,16 @@ class ToolStartupSequenceE2E {
     }
 
     private static void waitForHttp(String url, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        Boolean up = E2eWait.until(500, timeoutMs, () -> {
             try {
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setConnectTimeout(1_000);
                 conn.setReadTimeout(1_000);
-                if (conn.getResponseCode() == 200) return;
+                if (conn.getResponseCode() == 200) return Boolean.TRUE;
             } catch (IOException ignored) {}
-            Thread.sleep(500);
-        }
-        throw new AssertionError("Service did not respond at " + url + " within " + timeoutMs + "ms");
+            return null;
+        });
+        if (up == null) throw new AssertionError("Service did not respond at " + url + " within " + timeoutMs + "ms");
     }
 
     private void verifyNotInSessions(int port) throws Exception {

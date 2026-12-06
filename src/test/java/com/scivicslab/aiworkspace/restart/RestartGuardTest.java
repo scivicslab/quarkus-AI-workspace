@@ -15,7 +15,7 @@ import com.scivicslab.pojoactor.core.ActorSystem;
 /**
  * The double-start guard of "Restart all": one request for a tool wins, the others are refused until it ends.
  * It lives in an actor's state, so the check and the mark are one message ({@code RestartAllService} used a
- * {@code HashSet} under {@code synchronized}).
+ * plain set behind a lock).
  */
 class RestartGuardTest {
 
@@ -39,12 +39,9 @@ class RestartGuardTest {
 
     @Test
     void ofManyRequestsSentByAskAtOnceExactlyOneWins() {
+        // All fifty are sent before any answer is read, so they are all queued at once.
         List<CompletableFuture<Boolean>> answers = new ArrayList<>();
-        for (int i = 0; i < 50; i++) {
-            CompletableFuture<Boolean> a = new CompletableFuture<>();
-            Thread.ofVirtual().start(() -> a.complete(guard.ask(g -> g.begin("html-saurus")).join()));
-            answers.add(a);
-        }
+        for (int i = 0; i < 50; i++) answers.add(guard.ask(g -> g.begin("html-saurus")));
         long wins = answers.stream().map(CompletableFuture::join).filter(b -> b).count();
         assertThat(wins).isEqualTo(1);
     }

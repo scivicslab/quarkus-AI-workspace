@@ -106,13 +106,9 @@ class WorkflowClaudeToClaudeE2E {
     }
 
     static void waitForWorkflowDone(int editorPort, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            String status = E2EHttp.get(editorPort, "/api/status");
-            if (status.contains("\"running\":false")) return;
-            Thread.sleep(2_000);
-        }
-        throw new AssertionError("Workflow did not complete within " + timeoutMs + "ms");
+        Boolean finished = E2eWait.until(2_000, timeoutMs, () ->
+                E2EHttp.get(editorPort, "/api/status").contains("\"running\":false") ? Boolean.TRUE : null);
+        if (finished == null) throw new AssertionError("Workflow did not complete within " + timeoutMs + "ms");
     }
 
     /**

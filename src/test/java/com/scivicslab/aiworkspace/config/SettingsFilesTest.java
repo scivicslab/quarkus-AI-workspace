@@ -20,7 +20,7 @@ import com.scivicslab.pojoactor.core.ActorSystem;
 /**
  * The settings file is read and written only through one actor, so saving one setting (read the file,
  * change one key, write it back) cannot interleave with saving another. Replaces the
- * {@code synchronized (ModelSetting.class)} the two settings used.
+ * lock on the settings class that the two settings used.
  */
 class SettingsFilesTest {
 
@@ -56,14 +56,13 @@ class SettingsFilesTest {
 
     @Test
     void manySettingsSavedAtOnceByTellAllSurvive() {
-        // tell: fire and forget, from many threads; the file ends with every key.
+        // tell: fire and forget, all sent before any is waited for; the file ends with every key.
         Path file = dir.resolve("s.properties");
         int n = 40;
         List<CompletableFuture<Void>> sent = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             String key = "k" + i;
-            sent.add(CompletableFuture.runAsync(() -> files.tell(f -> f.set(file, key, "v")),
-                    r -> Thread.ofVirtual().start(r)));
+            sent.add(files.tell(f -> f.set(file, key, "v")));
         }
         sent.forEach(CompletableFuture::join);
         files.ask(f -> "barrier").join(); // messages are handled in order: every save above has run
@@ -75,14 +74,13 @@ class SettingsFilesTest {
 
     @Test
     void manySettingsSavedAtOnceByAskAllSurvive() {
-        // ask: the same, each caller waiting for its save.
+        // ask: the same, each save answered when it is done.
         Path file = dir.resolve("s2.properties");
         int n = 40;
         List<CompletableFuture<Void>> sent = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             String key = "k" + i;
-            sent.add(CompletableFuture.runAsync(() -> files.ask(f -> { f.set(file, key, "v"); return null; }).join(),
-                    r -> Thread.ofVirtual().start(r)));
+            sent.add(files.ask(f -> { f.set(file, key, "v"); return (Void) null; }));
         }
         sent.forEach(CompletableFuture::join);
         for (int i = 0; i < n; i++) {

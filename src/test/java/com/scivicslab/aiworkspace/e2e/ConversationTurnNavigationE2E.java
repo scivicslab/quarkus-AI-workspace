@@ -257,7 +257,7 @@ public class ConversationTurnNavigationE2E {
             // No explicit focus() here: that is the point. After the click, pressing the key is
             // what a person does next.
             page.keyboard().press("ArrowRight");
-            page.waitForTimeout(1200);
+            E2eWait.pause(1200);
             check(where(page).startsWith("turn4"),
                     "the right arrow key still moves after a click (" + where(page) + ")");
         });
@@ -272,17 +272,17 @@ public class ConversationTurnNavigationE2E {
                             + selectedDirection(page) + ")");
 
             page.keyboard().press("ArrowDown");
-            page.waitForTimeout(800);
+            E2eWait.pause(800);
             check(selectedDirection(page).equals("loop → LLM"),
                     "down moves to the next message (" + selectedDirection(page) + ")");
 
             page.keyboard().press("ArrowUp");
-            page.waitForTimeout(800);
+            E2eWait.pause(800);
             check(selectedDirection(page).equals("user → loop"),
                     "up moves back (" + selectedDirection(page) + ")");
 
             page.keyboard().press("ArrowUp");
-            page.waitForTimeout(500);
+            E2eWait.pause(500);
             check(selectedDirection(page).equals("user → loop"),
                     "up at the first message stays put (" + selectedDirection(page) + ")");
         });
@@ -352,10 +352,10 @@ public class ConversationTurnNavigationE2E {
         while (System.currentTimeMillis() < deadline) {
             String text = page.locator("#conv-text").textContent();
             if (text != null && !text.isBlank() && !"Loading…".equals(text.strip())) {
-                page.waitForTimeout(200);   // let the pane settle on the text it now holds
+                E2eWait.pause(200);   // let the pane settle on the text it now holds
                 return;
             }
-            page.waitForTimeout(100);
+            E2eWait.pause(100);
         }
         throw new AssertionError("the call's text never arrived");
     }

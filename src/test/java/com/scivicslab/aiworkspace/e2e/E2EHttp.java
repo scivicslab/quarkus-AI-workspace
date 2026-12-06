@@ -22,8 +22,7 @@ class E2EHttp {
      * Throws AssertionError if the tool reaches FAILED state or times out.
      */
     static int waitForToolReady(int portalPort, String toolName, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        Integer port = E2eWait.until(1_000, timeoutMs, () -> {
             String status = get(portalPort, "/api/status");
             JsonNode root = MAPPER.readTree(status);
             for (JsonNode session : root.path("activeSessions")) {
@@ -35,15 +34,15 @@ class E2EHttp {
                         throw new AssertionError(toolName + " reached FAILED state");
                 }
             }
-            Thread.sleep(1_000);
-        }
-        throw new AssertionError(toolName + " did not reach READY within " + timeoutMs + "ms");
+            return null;
+        });
+        if (port == null) throw new AssertionError(toolName + " did not reach READY within " + timeoutMs + "ms");
+        return port;
     }
 
     /** Waits for a tool to disappear from activeSessions (i.e. stopped). */
     static void waitForToolStopped(int portalPort, String toolName, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        E2eWait.until(500, timeoutMs, () -> {
             String status = get(portalPort, "/api/status");
             JsonNode root = MAPPER.readTree(status);
             boolean stillActive = false;
@@ -56,9 +55,8 @@ class E2EHttp {
                     }
                 }
             }
-            if (!stillActive) return;
-            Thread.sleep(500);
-        }
+            return stillActive ? null : Boolean.TRUE;
+        });
     }
 
     static String get(int port, String path) throws Exception {
@@ -128,8 +126,7 @@ class E2EHttp {
      * overrides it.
      */
     static String waitForToolAccessUrl(int portalPort, String toolName, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        String found = E2eWait.until(1_000, timeoutMs, () -> {
             String status = get(portalPort, "/api/status");
             JsonNode root = MAPPER.readTree(status);
             for (JsonNode session : root.path("activeSessions")) {
@@ -143,35 +140,34 @@ class E2EHttp {
                         throw new AssertionError(toolName + " reached FAILED state");
                 }
             }
-            Thread.sleep(1_000);
-        }
-        throw new AssertionError(toolName + " accessUrl not available within " + timeoutMs + "ms");
+            return null;
+        });
+        if (found == null) throw new AssertionError(toolName + " accessUrl not available within " + timeoutMs + "ms");
+        return found;
     }
 
     /** Waits for the named management service to reach READY state. */
     static void waitForManagementServiceReady(int portalPort, String serviceName, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        Boolean ready = E2eWait.until(2_000, timeoutMs, () -> {
             String status = get(portalPort, "/api/status");
             JsonNode root = MAPPER.readTree(status);
             for (JsonNode svc : root.path("managementServices")) {
                 if (serviceName.equals(svc.path("toolName").asText())) {
                     String state = svc.path("state").asText();
-                    if ("READY".equals(state)) return;
+                    if ("READY".equals(state)) return Boolean.TRUE;
                     if ("FAILED".equals(state))
                         throw new AssertionError(serviceName + " reached FAILED state");
                     System.out.println("  " + serviceName + " state: " + state);
                 }
             }
-            Thread.sleep(2_000);
-        }
-        throw new AssertionError(serviceName + " did not reach READY within " + timeoutMs + "ms");
+            return null;
+        });
+        if (ready == null) throw new AssertionError(serviceName + " did not reach READY within " + timeoutMs + "ms");
     }
 
     /** Wait until expectedCount instances of toolName are all READY. Returns their ports. */
     static List<Integer> waitForAllToolsReady(int portalPort, String toolName, int expectedCount, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
+        List<Integer> ports = E2eWait.until(1_000, timeoutMs, () -> {
             String status = get(portalPort, "/api/status");
             JsonNode root = MAPPER.readTree(status);
             List<Integer> readyPorts = new ArrayList<>();
@@ -182,10 +178,11 @@ class E2EHttp {
                     if ("READY".equals(state)) readyPorts.add(session.path("port").asInt());
                 }
             }
-            if (readyPorts.size() >= expectedCount) return readyPorts;
-            Thread.sleep(1_000);
-        }
-        throw new AssertionError(toolName + " did not have " + expectedCount + " READY instances within " + timeoutMs + "ms");
+            return readyPorts.size() >= expectedCount ? readyPorts : null;
+        });
+        if (ports == null)
+            throw new AssertionError(toolName + " did not have " + expectedCount + " READY instances within " + timeoutMs + "ms");
+        return ports;
     }
 
     private static String toJson(Map<String, String> params) {
