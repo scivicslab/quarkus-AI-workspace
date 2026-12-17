@@ -315,8 +315,12 @@ public class ServiceResource {
         var job = snapshotBuilder.start(name, github, jarName, toolRegistry.getCompanionJars(name),
                 toolRegistry.getArtifactBase(name).orElse(null), toolRegistry.getBranch(name).orElse(null));
         if (thenRestart) buildThenRestart.restartAfter(job, name);
+        String jobId = job.ask(j -> j.id()).join();
+        // Which action started the build is otherwise known only to the page that chose it.
+        logger.info("Snapshot build of " + name + " started (job " + jobId + ")"
+                + (thenRestart ? "; its instances are restarted if it succeeds" : "; nothing is restarted after it"));
         return Response.ok(Map.of(
-                "jobId", job.ask(j -> j.id()).join(),
+                "jobId", jobId,
                 "state", job.ask(j -> j.state()).join().name())).build();
     }
 
@@ -350,7 +354,7 @@ public class ServiceResource {
                 "jobId", j.id(),
                 "state", j.state().name(),
                 "step", j.step(),
-                "log", String.join("\n", j.tail(40)),
+                "log", String.join("\n", j.tail(200)),
                 "file", j.resultFile() == null ? "" : j.resultFile(),
                 "error", j.error() == null ? "" : j.error(),
                 "nextJobId", j.nextJobId() == null ? "" : j.nextJobId(),

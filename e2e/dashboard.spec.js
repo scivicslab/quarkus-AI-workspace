@@ -5,13 +5,13 @@ const { resolvePortalUrl } = require('./resolve-portal-url');
 /*
  * The AI-workspace dashboard and its API, against a throwaway AI-workspace (PORTAL_URL).
  *
- * The launch tests start and stop chat-ui-with-audit-trail-local-llm, so the throwaway AI-workspace's
- * works directory (its working directory) must hold a chat-ui-with-audit-trail.jar. A stand-in that only
+ * The launch tests start and stop quarkus-chat-ui-cloud-llm, so the throwaway AI-workspace's
+ * works directory (its working directory) must hold a quarkus-chat-ui.jar. A stand-in that only
  * opens the HTTP port it is given (-Dquarkus.http.port) is enough: these tests check what AI-workspace
  * does, not what chat-ui does.
  */
 const PORTAL_URL = resolvePortalUrl();
-const CHAT_UI = 'chat-ui-with-audit-trail-local-llm';
+const CHAT_UI = 'quarkus-chat-ui-cloud-llm';
 
 /** Polls fn until it returns a truthy value, or fails after timeoutMs. */
 async function waitFor(fn, timeoutMs, what) {
@@ -39,15 +39,16 @@ test.describe('Dashboard page', () => {
 
   test('the catalog has the chat-ui, html-saurus and Turing workflow editor tiles', async ({ page }) => {
     await page.goto(PORTAL_URL);
-    for (const name of [CHAT_UI, 'chat-ui-with-audit-trail-cloud-llm', 'chat-ui-with-audit-trail-no-web-tools',
-                        'html-saurus', 'turing-workflow-editor']) {
+    for (const name of [CHAT_UI, 'html-saurus', 'turing-workflow-editor']) {
       await expect(page.locator(`#tool-tile-${name}`)).toBeVisible();
     }
   });
 
-  test('the retired quarkus-chat-ui tiles are gone', async ({ page }) => {
+  test('the retired chat-ui tiles are gone', async ({ page }) => {
     await page.goto(PORTAL_URL);
-    for (const name of ['quarkus-chat-ui', 'quarkus-chat-ui-3', 'quarkus-chat-ui3']) {
+    for (const name of ['quarkus-chat-ui', 'quarkus-chat-ui-3', 'quarkus-chat-ui3',
+                        'chat-ui-with-audit-trail-no-web-tools', 'chat-ui-with-audit-trail-local-llm',
+                        'chat-ui-with-audit-trail-cloud-llm']) {
       await expect(page.locator(`#tool-tile-${name}`)).toHaveCount(0);
     }
   });

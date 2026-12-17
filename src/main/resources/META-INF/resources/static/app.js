@@ -968,13 +968,27 @@
      * Follows a restart job until it ends, writing its progress and result into {@code status}.
      * Restart all and Build and restart both read their restart this way.
      */
+    /**
+     * Shows a job's log under the tile, following its end unless the person has scrolled up to read.
+     * The status line keeps the same text as its tooltip.
+     */
+    function showJobLog(name, status, text) {
+        status.title = text || '';
+        const box = document.getElementById('job-log-' + name);
+        if (!box) return;
+        const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+        box.hidden = false;
+        box.textContent = text || '';
+        if (atEnd) box.scrollTop = box.scrollHeight;
+    }
+
     async function followRestart(name, jobId, ports, status, donePrefix) {
         const url = 'api/tool/' + encodeURIComponent(name) + '/build-status/' + encodeURIComponent(jobId);
         while (true) {
             await new Promise(res => setTimeout(res, 1500));
             let job;
             try { job = await (await fetch(url)).json(); } catch (e) { continue; }
-            status.title = job.log || '';
+            showJobLog(name, status, job.log);
             if (job.state === 'RUNNING') {
                 status.textContent = '\u23f3 ' + (job.step || 'restarting');
                 status.style.color = 'var(--text-secondary)';
@@ -1158,17 +1172,17 @@
             if (data.state === 'RUNNING') {
                 status.textContent = '⏳ ' + (data.step || 'building…');
                 status.style.color = 'var(--text-secondary)';
-                status.title = data.log || '';
+                showJobLog(name, status, data.log);
             } else if (data.state === 'SUCCESS') {
                 status.textContent = '✓ built ' + (data.file || 'snapshot');
                 status.style.color = 'var(--accent-green)';
-                status.title = data.log || '';
+                showJobLog(name, status, data.log);
                 markReady(name);
                 return data;
             } else {
                 status.textContent = '✗ ' + (data.error || 'build failed');
                 status.style.color = 'var(--accent-red)';
-                status.title = data.log || '';
+                showJobLog(name, status, data.log);
                 return data;
             }
         }

@@ -35,9 +35,14 @@ class RestartAllServiceTest {
     private final ActorSystem system = new ActorSystem("restart-all-test");
     private final ActorRef<RestartGuard> guard = system.actorOf("restart-guard", new RestartGuard());
     private final Logger log = Logger.getLogger(RestartAllService.class.getName());
+    /** Warnings and worse: what a failure leaves. */
     private final List<LogRecord> records = new CopyOnWriteArrayList<>();
+    /** Lines below warning: the start and the end of every restart. */
+    private final List<LogRecord> infos = new CopyOnWriteArrayList<>();
     private final Handler handler = new Handler() {
-        @Override public void publish(LogRecord r) { records.add(r); }
+        @Override public void publish(LogRecord r) {
+            (r.getLevel().intValue() >= Level.WARNING.intValue() ? records : infos).add(r);
+        }
         @Override public void flush() { }
         @Override public void close() { }
     };
@@ -116,6 +121,23 @@ class RestartAllServiceTest {
         ActorRef<BuildJobActor> job = run("html-saurus", p -> { p.accept("restarted 28001"); return null; });
         assertThat(records).isEmpty();
         assertThat(job.ask(BuildJobActor::state).join()).isEqualTo(BuildJobActor.State.SUCCESS);
+    }
+
+    @Test
+    @DisplayName("a restart logs its start and its end with its tool and its job")
+    void startAndEndAreLogged() {
+        run("html-saurus", p -> null);
+        assertThat(infos).extracting(LogRecord::getMessage).containsExactly(
+                "Restart of html-saurus started (job job-1)",
+                "Restart of html-saurus done (job job-1)");
+    }
+
+    @Test
+    @DisplayName("a failed restart logs its start, but no end line")
+    void aFailureLogsItsStartOnly() {
+        run("html-saurus", p -> { throw new ServiceException("boom"); });
+        assertThat(infos).extracting(LogRecord::getMessage).containsExactly(
+                "Restart of html-saurus started (job job-1)");
     }
 
     @Test

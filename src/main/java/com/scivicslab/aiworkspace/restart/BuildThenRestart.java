@@ -55,7 +55,9 @@ public class BuildThenRestart {
             skip(build, tool, tool + " is already being restarted");
             return;
         }
-        build.next(restart.get().ask(BuildJobActor::id).join());
+        String restartId = restart.get().ask(BuildJobActor::id).join();
+        LOG.info("Restart of " + tool + " follows its build (build job " + build.id() + ", restart job " + restartId + ")");
+        build.next(restartId);
     }
 
     /** Records why no restart follows the build, and logs it with the build job's id: only the page showed it before. */

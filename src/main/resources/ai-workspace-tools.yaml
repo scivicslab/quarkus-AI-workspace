@@ -23,7 +23,7 @@
 #                  entries link one repository's jar under different names (TwoTilesOneRepository_260930_oo01)
 #   branch         the branch Build Snapshot checks out and Latest SNAPSHOT reads the pom from;
 #                  omit for the repository's default branch. An entry with a branch names its jar and
-#                  each companion jar "<base>@<branch, / as ->.jar" (chat-ui-with-audit-trail@v5.x.jar),
+#                  each companion jar "<base>@<branch, / as ->.jar" (quarkus-chat-ui@v5.x.jar),
 #                  builds in its own checkout and offers no Download Latest Release; two entries that
 #                  install from different places never share a link name. AI-workspace refuses to start
 #                  on a catalog that breaks this (CatalogRules, DashboardBuilder_261118_oo01).
@@ -42,73 +42,7 @@
 # dashboard file (~/.config/ai-workspace/dashboard.yaml) only chooses, orders and titles these
 # entries by name; it defines no tool (DashboardBuilder_261118_oo01).
 tools:
-  # chat-ui-with-audit-trail carries plugin jars beside its body (ProviderAndToolPlugins_260912_oo01);
-  # which are passed on the command line is the start-up configuration, so it is three tiles rather
-  # than a form field (CompanionJars_260912_oo01). All three build and download the same repository.
-  #
-  # The three are the three start-up configurations of ThreeStartupConfigurations_260912_oo01:
-  #   no-web-tools  ネットの向こうに出る方法が存在しない構成 — no plugin jar at all
-  #   local-llm     Local LLM だけの構成                    — web-tools and shell
-  #   cloud-llm     最新の LLM を活用する構成                — web-tools, shell and harness
-  #
-  # bash comes with the shell plugin, so the configuration with no way out to the web has no
-  # shell either. remove is built into the body, so all three can take a file away.
-  #
-  # The first passes no -Dchat-ui.plugins. An adopted process with no such flag is credited to it,
-  # because pickToolForProcess takes the tile with the most jvmArgs the process carries and this
-  # one asks for none (AdoptionToolChoiceTest).
-  - name: chat-ui-with-audit-trail-no-web-tools
-    jar: chat-ui-with-audit-trail.jar
-    github: scivicslab/chat-ui-with-audit-trail
-    port: 28032
-    # Heap cap and periodic return of unused heap to the OS. The same two flags lead every
-    # chat-ui-with-audit-trail tile, so pickToolForProcess still tells the tiles apart by -Dchat-ui.plugins.
-    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000"]
-    params:
-      # Same field as the other two tiles: the conversation still needs a Local LLM to talk to.
-      # What this tile leaves out is the web-tools plugin, so the conversation has no web_search
-      # and no fetch, and the provider list holds openai-compat alone.
-      - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
-      - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
-
-  - name: chat-ui-with-audit-trail-local-llm
-    jar: chat-ui-with-audit-trail.jar
-    github: scivicslab/chat-ui-with-audit-trail
-    port: 28030
-    companionJars: [chat-ui-with-audit-trail-plugin-web-tools.jar, chat-ui-with-audit-trail-plugin-shell.jar]
-    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/chat-ui-with-audit-trail-plugin-web-tools.jar,${HOME}/works/chat-ui-with-audit-trail-plugin-shell.jar"]
-    params:
-      # Read by ChatUiActorSystem.servers (@ConfigProperty("chat-ui.servers")) and passed to
-      # OpenAiCompatProvider. Unlike quarkus-chat-ui3's "vLLM Endpoint" field (chatui3.vllm-base-url),
-      # which points directly at a vLLM node, this app talks to quarkus-gpu-broker's
-      # OpenAiCompatResource — the value must be a full base URL (http://host:port) for the
-      # broker, not a bare vLLM node IP/hostname. The broker speaks plain HTTP: an https:// value
-      # makes every request fail at once with "Unrecognized SSL message", so the form starts with
-      # the broker's own address rather than an empty box someone has to fill in.
-      - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
-      - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
-
-
-  - name: chat-ui-with-audit-trail-cloud-llm
-    jar: chat-ui-with-audit-trail.jar
-    github: scivicslab/chat-ui-with-audit-trail
-    port: 28031
-    companionJars: [chat-ui-with-audit-trail-plugin-web-tools.jar, chat-ui-with-audit-trail-plugin-shell.jar, chat-ui-with-audit-trail-plugin-harness.jar]
-    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/chat-ui-with-audit-trail-plugin-web-tools.jar,${HOME}/works/chat-ui-with-audit-trail-plugin-shell.jar,${HOME}/works/chat-ui-with-audit-trail-plugin-harness.jar"]
-    params:
-      # Read by ChatUiActorSystem.servers (@ConfigProperty("chat-ui.servers")) and passed to
-      # OpenAiCompatProvider. Unlike quarkus-chat-ui3's "vLLM Endpoint" field (chatui3.vllm-base-url),
-      # which points directly at a vLLM node, this app talks to quarkus-gpu-broker's
-      # OpenAiCompatResource — the value must be a full base URL (http://host:port) for the
-      # broker, not a bare vLLM node IP/hostname. The broker speaks plain HTTP: an https:// value
-      # makes every request fail at once with "Unrecognized SSL message", so the form starts with
-      # the broker's own address rather than an empty box someone has to fill in.
-      - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
-      - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
-
-  # quarkus-chat-ui, the chat-ui that ran before chat-ui-with-audit-trail, as a tile of its own, for the
-  # time being. It starts like the cloud-llm tile above (web-tools, shell and harness), on its own
-  # port and with its own link names, so the two run side by side: the I/O log and the harness
+  # quarkus-chat-ui with the web-tools, shell and harness plugins. The I/O log and the harness
   # sessions are kept per port, and the node name and actor port come from the port as well.
   - name: quarkus-chat-ui-cloud-llm
     jar: quarkus-chat-ui.jar

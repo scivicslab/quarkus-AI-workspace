@@ -31,7 +31,7 @@ class ToolRegistryLoaderTest {
     }
 
     @Test
-    @DisplayName("quarkus-chat-ui-cloud-llm: a second chat-ui tile beside chat-ui-with-audit-trail, on its own ports")
+    @DisplayName("quarkus-chat-ui-cloud-llm: the chat-ui tile, on its own ports")
     void quarkusChatUiCloudLlm_isInTheCatalog() {
         List<ToolRegistryEntry> all = ToolRegistryLoader.load();
         ToolRegistryEntry e = byName(all, "quarkus-chat-ui-cloud-llm");
@@ -191,14 +191,13 @@ class ToolRegistryLoaderTest {
     }
 
     /**
-     * quarkus-chat-ui (2.x and its 3.x line) and quarkus-chat-ui3 were the prototypes of chat-ui-with-audit-trail.
-     * One tile, quarkus-chat-ui-cloud-llm, runs quarkus-chat-ui again for the time being, at the person's request;
-     * the retired names and quarkus-chat-ui3 stay out of the catalog.
+     * One tile, quarkus-chat-ui-cloud-llm, runs quarkus-chat-ui; the retired names and quarkus-chat-ui3 stay out of
+     * the catalog.
      */
     @Test void quarkus_chat_ui_prototypes_are_retired() {
         List<String> names = ToolRegistryLoader.load().stream().map(ToolRegistryEntry::name).toList();
         for (String retired : List.of("quarkus-chat-ui", "quarkus-chat-ui-3", "quarkus-chat-ui3")) {
-            assertFalse(names.contains(retired), retired + " is retired; chat-ui-with-audit-trail is the final form");
+            assertFalse(names.contains(retired), retired + " is retired");
         }
         assertTrue(ToolRegistryLoader.load().stream()
                         .noneMatch(e -> "scivicslab/quarkus-chat-ui3".equals(e.githubRepo())),
@@ -209,56 +208,13 @@ class ToolRegistryLoaderTest {
                 "the one tile that runs quarkus-chat-ui again");
     }
 
-    @Test void chat_ui_with_audit_trail_present_and_shape() {
-        ToolRegistryEntry e = byName(ToolRegistryLoader.load(), "chat-ui-with-audit-trail-local-llm");
-        assertEquals("chat-ui-with-audit-trail.jar", e.jarFileName());
-        assertEquals("scivicslab/chat-ui-with-audit-trail", e.githubRepo());
-        assertEquals(28030, e.defaultPort());
-        assertTrue(e.dependsOn().isEmpty(),
-                "every library it needs is a released artifact, so a snapshot build resolves them"
-                        + " from Maven Central instead of building them from source first");
-        assertEquals(2, e.params().size(), "Local LLM endpoint, port");
-        assertEquals("servers", e.params().get(0).key());
-        assertEquals("chat-ui.servers", e.params().get(0).jvmProp(),
-                "matches the property name of quarkus-chat-ui, its prototype, since the left panel embeds its markup verbatim");
-        assertEquals("port", e.params().get(1).key(), "the publish-to-parent switch is gone (RemoveParentInterpreterPublication_260913_oo01)");
-    }
-
-    @Test void audit_trail_is_three_tiles_one_per_start_up_configuration() {
-        ToolRegistryEntry sealed = byName(ToolRegistryLoader.load(), "chat-ui-with-audit-trail-no-web-tools");
-        assertEquals("chat-ui-with-audit-trail.jar", sealed.jarFileName(), "the same body as the other two");
-        assertEquals(28032, sealed.defaultPort());
-        assertTrue(sealed.companionJars().isEmpty(),
-                "no plugin jar is what makes this the configuration with no way out to the web,"
-                        + " and no shell plugin either");
-        assertTrue(sealed.jvmArgs().stream().noneMatch(a -> a.startsWith("-Dchat-ui.plugins=")),
-                "it passes no -Dchat-ui.plugins, which is how an adopted process is credited to it");
-        assertEquals(List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000"), sealed.jvmArgs(),
-                "only the heap flags every audit-trail tile shares");
-        ToolRegistryEntry local = byName(ToolRegistryLoader.load(), "chat-ui-with-audit-trail-local-llm");
-        assertEquals(local.params().size(), sealed.params().size(), "the form is the same on all three tiles");
-    }
-
-    @Test void audit_trail_is_two_tiles_with_companion_jars() {
-        ToolRegistryEntry local = byName(ToolRegistryLoader.load(), "chat-ui-with-audit-trail-local-llm");
-        ToolRegistryEntry cloud = byName(ToolRegistryLoader.load(), "chat-ui-with-audit-trail-cloud-llm");
-        assertEquals("chat-ui-with-audit-trail.jar", local.jarFileName());
-        assertEquals("chat-ui-with-audit-trail.jar", cloud.jarFileName(), "both tiles run the same body");
-        assertEquals(List.of("chat-ui-with-audit-trail-plugin-web-tools.jar",
-                             "chat-ui-with-audit-trail-plugin-shell.jar"), local.companionJars());
-        assertEquals(List.of("chat-ui-with-audit-trail-plugin-web-tools.jar",
-                             "chat-ui-with-audit-trail-plugin-shell.jar",
-                             "chat-ui-with-audit-trail-plugin-harness.jar"), cloud.companionJars(),
-                "bash comes with the shell plugin, so the two web-reaching tiles carry it");
-        List<String> heap = List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000");
-        assertEquals(heap, local.jvmArgs().subList(0, 2), "the same heap flags lead every audit-trail tile");
-        assertEquals(heap, cloud.jvmArgs().subList(0, 2), "the same heap flags lead every audit-trail tile");
-        assertEquals(3, local.jvmArgs().size());
-        assertTrue(local.jvmArgs().get(2).startsWith("-Dchat-ui.plugins=${HOME}/works/"), local.jvmArgs().get(2));
-        assertTrue(cloud.jvmArgs().get(2).contains("plugin-harness.jar"), cloud.jvmArgs().get(2));
-        assertEquals(28030, local.defaultPort());
-        assertEquals(28031, cloud.defaultPort());
-        assertEquals(local.params().size(), cloud.params().size(), "the form is the same on both tiles");
+    /** The three chat-ui-with-audit-trail tiles are no longer used and were taken out of the catalog. */
+    @Test void chat_ui_with_audit_trail_tiles_are_gone() {
+        List<ToolRegistryEntry> all = ToolRegistryLoader.load();
+        assertTrue(all.stream().noneMatch(e -> e.name().startsWith("chat-ui-with-audit-trail")),
+                "no tile is named chat-ui-with-audit-trail-*");
+        assertTrue(all.stream().noneMatch(e -> "scivicslab/chat-ui-with-audit-trail".equals(e.githubRepo())),
+                "no tile builds or downloads chat-ui-with-audit-trail");
     }
 
     @Test void companion_jars_default_to_empty() {

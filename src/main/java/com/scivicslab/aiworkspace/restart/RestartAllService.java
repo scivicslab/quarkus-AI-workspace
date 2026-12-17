@@ -58,12 +58,16 @@ public class RestartAllService {
      */
     static void run(ActorRef<BuildJobActor> job, String toolName, ServiceBackend backend, ActorRef<RestartGuard> guard) {
         job.tell(j -> j.step("restarting"));
+        String jobId = job.ask(BuildJobActor::id).join();
+        // The start and the end are logged so the log shows whether a restart ran, not only when one failed.
+        LOG.info("Restart of " + toolName + " started (job " + jobId + ")");
         try {
             backend.restartAll(toolName, line -> {
                 job.tell(j -> j.step(line));
                 job.tell(j -> j.append(line));
             }, failure -> {
                 if (failure.isEmpty()) {
+                    LOG.info("Restart of " + toolName + " done (job " + jobId + ")");
                     job.tell(j -> j.step("done"));
                     job.tell(j -> j.succeeded());
                 } else {

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
@@ -127,14 +128,17 @@ class BuildThenRestartTest {
     }
 
     @Test
-    @DisplayName("a restart that was started logs no skip")
-    void logsNothingWhenTheRestartStarts() throws Exception {
+    @DisplayName("a restart that was started logs no skip, only which restart follows which build")
+    void logsTheRestartThatFollows() throws Exception {
         ActorRef<BuildJobActor> build = job("build-6");
         List<LogRecord> records = logged(() -> {
             BuildThenRestart.restartAfter(build, "html-saurus", this::startRestart);
             build.tell(BuildJobActor::succeeded).join();
             return true;
         });
-        assertThat(records).isEmpty();
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).getLevel()).isEqualTo(Level.INFO);
+        assertThat(records.get(0).getMessage())
+                .isEqualTo("Restart of html-saurus follows its build (build job build-6, restart job restart-1)");
     }
 }

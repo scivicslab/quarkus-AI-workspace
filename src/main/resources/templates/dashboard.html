@@ -141,6 +141,8 @@
                 <span class="download-status" id="download-status-{tool.name}"></span>
                 {/if}
             </div>
+            {! The log of the build or restart the tile runs, shown while it runs and kept after it ends. !}
+            <pre class="job-log" id="job-log-{tool.name}" hidden></pre>
 
             {! The parameter form is hidden until asked for: ten tools' worth of forms expanded at
                once is what made the single-page dashboard unreadable
