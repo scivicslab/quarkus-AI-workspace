@@ -10,7 +10,6 @@ import java.util.Optional;
  * What every page reads without each screen handing it over: the page title and whether the Pod's catalog is in use
  * (PupsIntegratedEnvironment_261224_oo01).
  */
-@TemplateGlobal
 public final class PageGlobals {
 
     /** The startup property naming the page title. */
@@ -21,11 +20,13 @@ public final class PageGlobals {
     private PageGlobals() {}
 
     /** @return the title shown in the browser tab and the header */
+    @TemplateGlobal
     static String pageTitle() {
         return titleOf(ConfigProvider.getConfig().getOptionalValue(TITLE_PROPERTY, String.class));
     }
 
     /** @return whether the page is the Pod's: one table of the catalog's tools, nothing to build, download or add */
+    @TemplateGlobal
     static boolean podCatalog() {
         return ToolRegistryLoader.podCatalog();
     }
