@@ -122,11 +122,11 @@ Use `argPos: N` to substitute the value into position N of the `args` list.
 ```bash
 # uber-JAR
 mvn package
-# Output: target/quarkus-AI-workspace-<version>.jar
+# Output: app/target/quarkus-AI-workspace-<version>.jar
 
 # Native image (requires GraalVM)
 mvn package -Dnative
-# Output: target/quarkus-AI-workspace-<version>
+# Output: app/target/quarkus-AI-workspace-<version>
 ```
 
 ## Related projects
