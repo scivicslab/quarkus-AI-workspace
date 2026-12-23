@@ -50,6 +50,31 @@ class ToolRegistryLoaderTest {
         assertEquals(1, all.stream().filter(t -> t.defaultPort() == 28033).count());
     }
 
+    @Test
+    @DisplayName("quarkus-chat-ui-v4: the v4 branch's chat-ui with the ComfyUI plugin, on its own port")
+    void quarkusChatUiV4_isInTheCatalog() {
+        List<ToolRegistryEntry> all = ToolRegistryLoader.load();
+        ToolRegistryEntry e = byName(all, "quarkus-chat-ui-v4");
+        assertEquals("quarkus-chat-ui@v4.jar", e.jarFileName());
+        assertEquals("quarkus-chat-ui", e.artifactBase());
+        assertEquals("scivicslab/quarkus-chat-ui", e.githubRepo());
+        assertEquals("v4", e.branch());
+        assertEquals("quarkus-chat-ui v4 (image backend)", e.defaultTitle());
+        assertEquals(28034, e.defaultPort());
+        assertEquals(List.of("llm-relay"), e.dependsOn());
+        assertEquals(List.of("quarkus-chat-ui-plugin-web-tools@v4.jar", "quarkus-chat-ui-plugin-shell@v4.jar",
+                "quarkus-chat-ui-plugin-harness@v4.jar", "quarkus-chat-ui-plugin-comfyui@v4.jar"), e.companionJars());
+        assertEquals(List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000",
+                "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@v4.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-shell@v4.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-harness@v4.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-comfyui@v4.jar"), e.jvmArgs());
+        assertEquals(List.of("servers", "comfyui", "port"), e.params().stream().map(p -> p.key()).toList());
+        assertEquals("chat-ui.comfyui.url", e.params().get(1).jvmProp());
+        assertEquals("http://192.168.5.19:8188", e.params().get(1).defaultVal());
+        assertEquals(1, all.stream().filter(t -> t.defaultPort() == 28034).count());
+    }
+
     /**
      * Counts the {@code - name:} entries declared in the bundled registry. Deriving the
      * expectation from the same resource the loader reads means registering a new tool does
@@ -202,10 +227,10 @@ class ToolRegistryLoaderTest {
         assertTrue(ToolRegistryLoader.load().stream()
                         .noneMatch(e -> "scivicslab/quarkus-chat-ui3".equals(e.githubRepo())),
                 "no tile builds or downloads from the retired quarkus-chat-ui3 repository");
-        assertEquals(List.of("quarkus-chat-ui-cloud-llm"), ToolRegistryLoader.load().stream()
+        assertEquals(List.of("quarkus-chat-ui-cloud-llm", "quarkus-chat-ui-v4"), ToolRegistryLoader.load().stream()
                         .filter(e -> "scivicslab/quarkus-chat-ui".equals(e.githubRepo()))
                         .map(ToolRegistryEntry::name).toList(),
-                "the one tile that runs quarkus-chat-ui again");
+                "the tiles that run quarkus-chat-ui again: the default branch and v4");
     }
 
     /** The three chat-ui-with-audit-trail tiles are no longer used and were taken out of the catalog. */
