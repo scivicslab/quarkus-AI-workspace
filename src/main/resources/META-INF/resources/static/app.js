@@ -312,6 +312,7 @@
             const model = await r.json();
             applyModel(model);
             applyCatalogStatus(model);
+            applyPodRows(model);
             const interval = hasStarting(model) ? POLL_FAST : POLL_SLOW;
             setTimeout(pollStatus, interval);
         } catch (e) {
@@ -390,6 +391,77 @@
             open.remove();
         }
     }
+
+    /**
+     * Brings the Pod's rows (one per tool, PupsIntegratedEnvironment_261224_oo01) up to date: the state, the Open
+     * link, and which of Start and Stop is shown. A tool with no live instance in the model is STOPPED.
+     */
+    function applyPodRows(model) {
+        const rows = document.querySelectorAll('tr[data-pod-tool]');
+        if (rows.length === 0) return;              // not the Pod's page
+        const all = (model.managementServices || []).concat(model.activeSessions || []);
+        for (const row of rows) {
+            const svc = all.find(s => s.toolName === row.dataset.podTool && s.state !== 'STOPPED');
+            const state = svc ? svc.state : 'STOPPED';
+            if (svc) row.dataset.podPort = String(svc.port);
+            const pill = row.querySelector('.cell-state');
+            if (pill && pill.textContent.trim() !== state) {
+                pill.textContent = state;
+                pill.className = 'state-pill state-' + state + ' cell-state';
+            }
+            applyOpenLink(row, svc || {});
+            const start = row.querySelector('.pod-start');
+            const stop = row.querySelector('.pod-stop');
+            if (start) start.style.display = state === 'STOPPED' ? '' : 'none';
+            if (stop) { stop.style.display = state === 'STOPPED' ? 'none' : ''; stop.disabled = false; stop.textContent = 'Stop'; }
+        }
+    }
+
+    /** Reads the status once and applies it to the Pod's rows, without starting another polling chain. */
+    async function refreshPodRows() {
+        try {
+            const r = await fetch('api/status');
+            if (r.ok) applyPodRows(await r.json());
+        } catch (e) {
+            // the regular poll will try again
+        }
+    }
+
+    /** Stops a tool on the Pod's page. The process gets a grace period to end, so the row is read again after it. */
+    window.podStop = async function (name) {
+        const row = document.querySelector('tr[data-pod-tool="' + name + '"]');
+        if (!row) return;
+        const btn = row.querySelector('.pod-stop');
+        if (btn) { btn.disabled = true; btn.textContent = 'Stopping…'; }
+        const r = await fetch('api/tool/' + encodeURIComponent(name) + '/' + row.dataset.podPort + '/stop', { method: 'POST' });
+        if (!r.ok) {
+            if (btn) { btn.disabled = false; btn.textContent = 'Stop'; }
+            alert('Failed to stop ' + name);
+            return;
+        }
+        setTimeout(refreshPodRows, 1000);
+        setTimeout(refreshPodRows, 7000);
+    };
+
+    /** Opens or closes a tool's log under its row on the Pod's page; the log is read each time it is opened. */
+    window.podLogs = async function (name) {
+        const row = document.querySelector('tr[data-pod-tool="' + name + '"]');
+        const logRow = document.getElementById('pod-log-row-' + name);
+        const logEl = document.getElementById('pod-log-' + name);
+        if (!row || !logRow || !logEl) return;
+        const wasHidden = logRow.style.display === 'none';
+        logRow.style.display = wasHidden ? 'table-row' : 'none';
+        if (!wasHidden) return;
+        logEl.textContent = 'Reading…';
+        try {
+            const r = await fetch('api/tool/' + encodeURIComponent(name) + '/' + row.dataset.podPort + '/logs?lines=50');
+            const data = await r.json();
+            const lines = data.logs || [];
+            logEl.textContent = lines.length > 0 ? lines.join('\n') : '(no log for ' + name + ' yet)';
+        } catch (e) {
+            logEl.textContent = 'Could not read the log: ' + e.message;
+        }
+    };
 
     /** Updates a Catalog tile's status line, only when it says something different. */
     function applyCatalogStatus(model) {

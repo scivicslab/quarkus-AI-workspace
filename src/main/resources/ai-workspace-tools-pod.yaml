@@ -1,0 +1,48 @@
+# The tool catalog of the k8s-pups session Pod, read when AI-workspace starts with
+# -Dai-workspace.catalog=ai-workspace-tools-pod.yaml (PupsIntegratedEnvironment_261224_oo01).
+#
+# The fields are those of ai-workspace-tools.yaml. Here each "jar" is a script the container image
+# provides: a path not ending in .jar is run directly, and "args" are its arguments, so each script
+# is started as "<script> <port>" and serves HTTP on that port. The image owns how the tool is run
+# (its jars, JVM flags and plugins); this file only says which tools there are and on which port.
+#
+# No entry has a github: the tools are in the image, and nothing is downloaded or built in the Pod.
+# Every entry is fixedPort and singleInstance: each tool runs once, on the port the image expects.
+tools:
+  # Version 3 on 8080: quarkus-chat-ui names its conversation log by its port, so the user's
+  # conversations from the earlier chat-ui card (also on 8080) carry on.
+  - name: quarkus-chat-ui
+    title: "quarkus-chat-ui (version 3)"
+    jar: /opt/tools/bin/run-chat-ui-v3.sh
+    port: 8080
+    autoStart: true
+    fixedPort: true
+    singleInstance: true
+    args: ["${PORT}"]
+
+  # Version 4 (image generation on ComfyUI) is started only when the user presses Start, so a Pod
+  # whose user does not need it does not spend the memory.
+  - name: quarkus-chat-ui-v4
+    title: "quarkus-chat-ui (version 4)"
+    jar: /opt/tools/bin/run-chat-ui-v4.sh
+    port: 28034
+    autoStart: false
+    fixedPort: true
+    singleInstance: true
+    args: ["${PORT}"]
+
+  - name: html-saurus
+    jar: /opt/tools/bin/run-html-saurus.sh
+    port: 28001
+    autoStart: true
+    fixedPort: true
+    singleInstance: true
+    args: ["${PORT}"]
+
+  - name: code-raptor
+    jar: /opt/tools/bin/run-code-raptor.sh
+    port: 28002
+    autoStart: true
+    fixedPort: true
+    singleInstance: true
+    args: ["${PORT}"]

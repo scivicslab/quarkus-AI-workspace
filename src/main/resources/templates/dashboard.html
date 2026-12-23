@@ -1,5 +1,34 @@
 {#include layout}
 {#body}
+    {#if podCatalog}
+    {! The Pod's page: one row per tool of its catalog. Each tool runs once and comes with the image, so there is
+       no list of instances, nothing to build or download, and no tool to add (PupsIntegratedEnvironment_261224_oo01).
+       The rows carry data-pod-tool, not data-tool/data-port, so the Instances table's scripts leave them alone. !}
+    <table class="inst-table" id="pod-tools">
+        <thead>
+            <tr><th>Tool</th><th>State</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+        {#for t in podRows}
+            <tr data-pod-tool="{t.name}" data-pod-port="{t.port}">
+                <td class="inst-name">{t.displayName}</td>
+                <td><span class="state-pill state-{t.state} cell-state">{t.state}</span></td>
+                <td>
+                    <div class="inst-actions">
+                        {#if t.accessUrl}<a class="btn btn-open" href="{t.accessUrl}" target="_blank">Open</a>{/if}
+                        <button class="btn btn-launch pod-start" onclick="launchTool('{t.name}')"{#if t.state != 'STOPPED'} style="display:none;"{/if}>Start</button>
+                        <button class="btn btn-stop pod-stop" onclick="podStop('{t.name}')"{#if t.state == 'STOPPED'} style="display:none;"{/if}>Stop</button>
+                        <button class="btn" onclick="podLogs('{t.name}')">Logs</button>
+                    </div>
+                </td>
+            </tr>
+            <tr class="inst-detail-row" id="pod-log-row-{t.name}" style="display:none;">
+                <td colspan="3"><div class="detail-log" id="pod-log-{t.name}"></div></td>
+            </tr>
+        {/for}
+        </tbody>
+    </table>
+    {#else}
     {! One screen, in the order the questions are asked: what is running, then what can be
        started, and — under the row that is asked about — that instance's own detail
        (SingleScreenAgain_260907_oo01). !}
@@ -215,6 +244,7 @@
         </div>
     {/for}
     </div>
+    {/if}
     {/if}
 {/body}
 {/include}

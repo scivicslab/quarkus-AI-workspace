@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Workspace</title>
+    <title>{pageTitle}</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <style>
         /* ── Themes ─────── */
@@ -727,7 +727,7 @@
 <header>
     <a href="/" class="brand">
         <span class="brand-logo">⛲</span>
-        <span class="brand-name">AI Workspace</span>
+        <span class="brand-name">{pageTitle}</span>
         <span class="brand-version">v{version}{#if imageTag}&nbsp;·&nbsp;{imageTag}{/if}</span>
     </a>
     <div class="header-controls">
@@ -759,8 +759,11 @@
     <a href="/conversations" class="screen-tab{#if screen == 'conversations'} screen-tab-active{/if}">Conversations</a>
     <a href="/settings" class="screen-tab{#if screen == 'settings'} screen-tab-active{/if}">Settings</a>
     {! Which catalog entries the Dashboard tab shows, in what order and under what heading
-       (DashboardBuilder_261118_oo01). !}
+       (DashboardBuilder_261118_oo01). Not on the Pod's catalog, whose page shows every tool it has
+       (PupsIntegratedEnvironment_261224_oo01). !}
+    {#if !podCatalog}
     <a href="/catalog" class="screen-tab{#if screen == 'catalog'} screen-tab-active{/if}">Catalog</a>
+    {/if}
 </nav>
 
 {#insert body /}

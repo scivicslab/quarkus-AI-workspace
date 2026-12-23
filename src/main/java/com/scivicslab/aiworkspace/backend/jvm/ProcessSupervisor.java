@@ -46,6 +46,10 @@ public class ProcessSupervisor {
     private static final int LOG_TAIL_INTERVAL_MS = 200;
     private static final int LOG_FILE_WAIT_TICKS = 100;
     private static final long STOP_GRACE_MS = 5_000;
+    /** How many times in all the registration with the k8s-pups controller is tried before giving up. */
+    static final int REGISTRATION_MAX_ATTEMPTS = 8;
+    private static final long REGISTRATION_FIRST_RETRY_MS = 5_000;
+    private static final long REGISTRATION_MAX_RETRY_MS = 60_000;
 
     /** How long the port check lets a started tool take to open its port before marking it FAILED. */
     static int portCheckTimeoutSeconds() {
@@ -92,6 +96,7 @@ public class ProcessSupervisor {
             // The instance is over: its repeating checks have nothing left to look at.
             Ticks.cancel(portTicker);
             Ticks.cancel(killTicker);
+            Ticks.cancel(registerTicker);
             endTailing();
         }
         for (StateWaiter w : List.copyOf(stateWaiters)) {
@@ -109,6 +114,7 @@ public class ProcessSupervisor {
     private int tailWaits;
     private RandomAccessFile tail;
     private String killTicker;
+    private String registerTicker;
     private String cachedAccessUrl;
 
     /**
@@ -857,10 +863,32 @@ public class ProcessSupervisor {
         return com.scivicslab.aiworkspace.config.GpuBrokerUrl.resolve().orElse(null);
     }
 
+    /**
+     * How long to wait before the next registration after {@code failedAttempts} have failed: 5 s, then doubling, at
+     * most 60 s, until {@value #REGISTRATION_MAX_ATTEMPTS} attempts have been made.
+     *
+     * @return the delay in milliseconds, or -1 when no attempt is left
+     */
+    static long registrationRetryDelayMs(int failedAttempts) {
+        if (failedAttempts < 1 || failedAttempts >= REGISTRATION_MAX_ATTEMPTS) return -1;
+        long delay = REGISTRATION_FIRST_RETRY_MS << Math.min(failedAttempts - 1, 16);
+        return Math.min(delay, REGISTRATION_MAX_RETRY_MS);
+    }
+
     private void registerWithK8sPups(ActorRef<ProcessSupervisor> self) {
+        registerWithK8sPups(self, 1);
+    }
+
+    /**
+     * Registers this instance with the k8s-pups controller, which routes the session's path for it. A failed attempt
+     * is told back to this actor, which sends the next one later through the clock ({@link #k8sPupsRegistrationFailed}).
+     */
+    private void registerWithK8sPups(ActorRef<ProcessSupervisor> self, int attempt) {
         String controllerUrl = pupsControllerUrl();
         String sessionId = pupsSessionId();
         if (controllerUrl == null || sessionId == null) return;
+        // A retry that arrives after the instance stopped has nothing left to register.
+        if (stopping || state != SessionState.READY) return;
 
         String body = "{\"toolName\":\"" + config.name() + "\",\"port\":" + port + "}";
         String toolName = config.name();
@@ -890,13 +918,29 @@ public class ProcessSupervisor {
                     self.tell(t -> t.k8sPupsRegistered(accessUrl));
                 } else {
                     logger.warning("K8sPups registration returned HTTP " + r.statusCode()
-                        + " for " + toolName + ":" + toolPort);
+                        + " for " + toolName + ":" + toolPort + " (attempt " + attempt + ")");
+                    self.tell(t -> t.k8sPupsRegistrationFailed(self, attempt));
                 }
             } catch (Exception e) {
-                logger.warning("K8sPups registration failed for " + toolName + ":" + toolPort + ": " + e.getMessage());
+                logger.warning("K8sPups registration failed for " + toolName + ":" + toolPort
+                    + " (attempt " + attempt + "): " + e.getMessage());
+                self.tell(t -> t.k8sPupsRegistrationFailed(self, attempt));
             }
             return null;
         });
+    }
+
+    /** A registration attempt failed: the next one is sent later, unless the instance stopped or none is left. */
+    void k8sPupsRegistrationFailed(ActorRef<ProcessSupervisor> self, int attempt) {
+        if (stopping || state != SessionState.READY) return;
+        long delay = registrationRetryDelayMs(attempt);
+        if (delay < 0) {
+            logger.warning("K8sPups registration gave up for " + config.name() + ":" + port
+                + " after " + attempt + " attempts");
+            return;
+        }
+        logger.info("K8sPups registration of " + config.name() + ":" + port + " is retried in " + delay + " ms");
+        registerTicker = Ticks.after(self, delay, s -> s.registerWithK8sPups(self, attempt + 1));
     }
 
     /** The k8s-pups controller accepted the registration; keeps the access URL it answered with, if any. */
@@ -911,6 +955,7 @@ public class ProcessSupervisor {
         if (controllerUrl == null || sessionId == null) return;
 
         cachedAccessUrl = null;
+        Ticks.cancel(registerTicker);
         String toolName = config.name();
         int toolPort = port;
         self.askNow(s -> {

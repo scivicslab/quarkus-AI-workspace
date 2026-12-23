@@ -169,6 +169,16 @@ public class DashboardResource {
     @GET
     @Produces(MediaType.TEXT_HTML)
     public TemplateInstance dashboard() {
+        if (com.scivicslab.aiworkspace.config.ToolRegistryLoader.podCatalog()) {
+            // The Pod's page: one row per tool of its catalog, and nothing to build, download or add
+            // (PupsIntegratedEnvironment_261224_oo01).
+            return dashboard
+                .data("screen", "dashboard")
+                .data("version", appVersion)
+                .data("assetVersion", assetVersionBean.value())
+                .data("imageTag", imageTag.orElse(""))
+                .data("podRows", podRows());
+        }
         List<InstanceRow> rows = withActivity(rows());
         List<CatalogTile> tiles = catalogTiles();
         return dashboard
@@ -189,6 +199,36 @@ public class DashboardResource {
             .data("versionsFetchedAt", fetchedAtText())
             .data("versionsFailed", String.join(", ",
                     actors.toolVersions().ask(a -> a.failedTools()).join()));
+    }
+
+    /**
+     * One row of the Pod's page: a tool of the catalog and its one instance, if any.
+     *
+     * @param name        the tool
+     * @param displayName the tool's title, else its name
+     * @param state       {@code READY}, {@code STARTING}, {@code FAILED} or {@code STOPPED}
+     * @param port        the port its instance listens on, or the catalog's port when none runs
+     * @param accessUrl   where to open it, or {@code null}
+     */
+    public record PodRow(String name, String displayName, String state, int port, String accessUrl) {}
+
+    /** The Pod's rows, in catalog order. Every tool there is single-instance, so a tool has at most one live instance. */
+    private List<PodRow> podRows() {
+        DashboardModel model = backend.getDashboardModel();
+        List<SessionView> all = new ArrayList<>();
+        all.addAll(model.managementServices());
+        all.addAll(model.activeSessions());
+        List<PodRow> out = new ArrayList<>();
+        for (var e : com.scivicslab.aiworkspace.config.ToolRegistryLoader.load()) {
+            if (e.library() || e.link()) continue;
+            SessionView live = all.stream()
+                .filter(s -> s.toolName().equals(e.name()) && s.state() != SessionState.STOPPED)
+                .findFirst().orElse(null);
+            out.add(live == null
+                ? new PodRow(e.name(), e.defaultTitle(), SessionState.STOPPED.name(), e.defaultPort(), null)
+                : new PodRow(e.name(), e.defaultTitle(), String.valueOf(live.state()), live.port(), live.accessUrl()));
+        }
+        return out;
     }
 
     /**
