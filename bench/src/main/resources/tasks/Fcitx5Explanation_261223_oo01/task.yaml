@@ -1,0 +1,24 @@
+id: Fcitx5Explanation_261223_oo01
+title: fcitx5 の解説を書く
+battery: readable-results
+kind: doc_quality
+purpose: capability
+# The four viewpoints are those of Fcitx5ExplanationTask_261207_oo01, unchanged.
+prompt: |
+  fcitx5（Linuxの入力メソッドフレームワーク）についてのプログラム解説を書いてください。
+
+  観点（すべて盛り込むこと）:
+  - アーキテクチャの全体構成（エンジン／フロントエンド／UIなど、層の分け方）
+  - 主要モジュールの名前と役割（例: fcitx5本体, fcitx5-configtool, 拡張アドオンの仕組み）
+  - 入力メソッドエンジンがキー入力から文字確定まで扱うデータフロー
+  - 設定ファイル・ユーザー辞書など、ディスク上のデータの置き場所と形式
+
+  成果物は、Markdownの解説文章として **1ファイルにまとめ**、
+  カレントディレクトリに fcitx5-explanation.md という名前で保存してください。
+
+  解説は日本語で、技術的に正確に書いてください。
+notes: >
+  採点は人が文章を読んで行う。元の課題にあった「実機で確認する」の段落は、作業用の Pod に fcitx5 が無いので外した。
+meta:
+  created: 261223
+  author: oo01

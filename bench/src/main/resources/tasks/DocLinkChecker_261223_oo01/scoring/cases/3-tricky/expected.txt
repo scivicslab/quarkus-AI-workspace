@@ -1,0 +1,5 @@
+main.md:6:BodyId_01
+main.md:10:TextId_01
+main.md:11:main_01
+sub/ref.md:6:消えた文書_01
+sub/ref.md:12:Lost_01

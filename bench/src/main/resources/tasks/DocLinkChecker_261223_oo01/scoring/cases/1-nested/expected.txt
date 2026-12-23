@@ -1,0 +1,5 @@
+a/alpha.md:5:Gone_03
+a/deep/er/deep.md:7:Gone_01
+b/plain.md:3:Gone_04
+z.md:5:Gone_01
+z.md:5:Gone_02

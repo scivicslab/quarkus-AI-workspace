@@ -1,0 +1,39 @@
+id: DocLinkChecker_261223_oo01
+title: 文書の参照切れを一覧にするプログラムを書く
+battery: readable-results
+kind: code_exec
+purpose: capability
+prompt: |
+  文書のフォルダを調べて、参照切れを一覧にする Java のプログラムを書いてください。
+
+  作る物:
+  - カレントディレクトリの DocLinkChecker.java。クラス名は DocLinkChecker で、package 宣言は書きません。
+    ほかの .java ファイルに分けてもかまいません。
+  - `javac DocLinkChecker.java` でコンパイルし、`java DocLinkChecker <フォルダ>` で実行します。
+  - JDK の標準ライブラリだけを使います。外部のライブラリは使いません。
+
+  文書と参照の決まり:
+  - 文書は、フォルダとその下の全てのサブフォルダにある、名前が .md で終わるファイルです。
+  - 文書の ID は、frontmatter の `id:` の値です。frontmatter は、ファイルの 1 行目の `---` から次の `---` の行までです。
+    値は " か ' で囲まれていることがあり、囲む記号は ID に含みません。frontmatter が無い文書や `id:` が無い文書には ID がありません。
+  - 参照は、本文の `data-doc-id="ID"` です。`data-doc-id='ID'` と書かれていることもあります。1 行に 2 つ以上あることもあります。
+  - ``` で始まる行から、次の ``` で始まる行までのコードブロックの中は、参照として扱いません。
+  - 参照している ID を持つ文書がフォルダの中に無いとき、その参照は参照切れです。
+
+  出力:
+  - 参照切れ 1 つにつき 1 行を、標準出力に UTF-8 で `相対パス:行番号:ID` の形で書きます。
+    相対パスは引数のフォルダからのパスで、区切りは / です。行番号はファイルの先頭を 1 とします。
+  - 相対パスの文字列順、同じファイルの中では行番号の順、同じ行の中では左からの順に並べます。
+  - 参照切れが無いときは、標準出力に何も書きません。
+  - 終了コードは、参照切れがあってもなくても 0 です。
+
+  カレントディレクトリの sample-docs は、試すための文書のフォルダです。
+  `java DocLinkChecker sample-docs` の正しい出力は、次の 2 行です。
+
+  guides/setup.md:9:BackupGuide_01
+  index.md:8:FaqPage_01
+notes: >
+  採点は scoring/Score.java が、モデルに渡していない 3 つのフォルダで出力を比べて行う。
+meta:
+  created: 261223
+  author: oo01

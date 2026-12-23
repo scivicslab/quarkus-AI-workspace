@@ -17,3 +17,6 @@ search-index/
 static-html/
 workflows.old/
 *.jar
+
+# The documents inside the benchmark tasks are sources, not generated ones
+!/bench/src/main/resources/tasks/**/docs/

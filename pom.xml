@@ -10,10 +10,11 @@
     <packaging>pom</packaging>
 
     <name>quarkus-AI-workspace-parent</name>
-    <description>AI workspace: the portal (app)</description>
+    <description>AI workspace: the portal (app) and the benchmark runner (bench)</description>
 
     <modules>
         <module>app</module>
+        <module>bench</module>
     </modules>
 
     <properties>
