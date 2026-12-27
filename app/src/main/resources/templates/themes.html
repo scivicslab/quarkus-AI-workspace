@@ -1,4 +1,4 @@
-{! The four themes (FourThemesAndResponsive_261227_oo01), included in the head of every page so that the saved
+{! The themes (FourThemesAndResponsive_261227_oo01), included in the head of every page so that the saved
    theme applies before anything is drawn. Every text colour is at least 4.5 to 1 against every background. !}
     <style>
         :root, [data-theme="mist"] {
@@ -42,6 +42,111 @@
             --border-color: #5f697e;
             --shadow: rgba(12, 16, 26, 0.45);
             --backdrop: rgba(12, 16, 26, 0.55);
+        }
+        [data-theme="black"] {
+            color-scheme: dark;
+            --bg-primary: #000000;
+            --bg-secondary: #101010;
+            --bg-tertiary: #1e1e1e;
+            --user-bg: #1c2636;
+            --code-bg: #0c0c0c;
+            --text-primary: #d4d4d4;
+            --text-secondary: #a0a0a0;
+            --accent-blue: #7db4ff;
+            --accent-green: #7fd09a;
+            --accent-red: #ff9a9a;
+            --accent-yellow: #e0c070;
+            --accent-mauve: #cda8f5;
+            --accent-cyan: #7fd0dc;
+            --on-accent: #000000;
+            --control-border: #7a7a7a;
+            --border-color: #333333;
+            --shadow: rgba(0, 0, 0, 0.7);
+            --backdrop: rgba(0, 0, 0, 0.7);
+        }
+        [data-theme="zenburn"] {
+            color-scheme: dark;
+            --bg-primary: #3f3f3f;
+            --bg-secondary: #333333;
+            --bg-tertiary: #4a4a4a;
+            --user-bg: #4a5058;
+            --code-bg: #2f2f2f;
+            --text-primary: #dcdccc;
+            --text-secondary: #c8c8b8;
+            --accent-blue: #94cfd3;
+            --accent-green: #aed0ae;
+            --accent-red: #ecbcbc;
+            --accent-yellow: #f0dfaf;
+            --accent-mauve: #e6c0e0;
+            --accent-cyan: #93e0e3;
+            --on-accent: #2b2b2b;
+            --control-border: #a0a094;
+            --border-color: #5f5f5f;
+            --shadow: rgba(0, 0, 0, 0.45);
+            --backdrop: rgba(0, 0, 0, 0.55);
+        }
+        [data-theme="dracula"] {
+            color-scheme: dark;
+            --bg-primary: #282a36;
+            --bg-secondary: #21222c;
+            --bg-tertiary: #383a4a;
+            --user-bg: #3d3a56;
+            --code-bg: #1e1f29;
+            --text-primary: #f8f8f2;
+            --text-secondary: #b9c0dc;
+            --accent-blue: #c9a6fb;
+            --accent-green: #50fa7b;
+            --accent-red: #ff9c9c;
+            --accent-yellow: #f1fa8c;
+            --accent-mauve: #ff92d0;
+            --accent-cyan: #8be9fd;
+            --on-accent: #21222c;
+            --control-border: #8791bd;
+            --border-color: #44475a;
+            --shadow: rgba(0, 0, 0, 0.5);
+            --backdrop: rgba(0, 0, 0, 0.6);
+        }
+        [data-theme="forest"] {
+            color-scheme: dark;
+            --bg-primary: #1a4534;
+            --bg-secondary: #153a2b;
+            --bg-tertiary: #245440;
+            --user-bg: #295c47;
+            --code-bg: #113125;
+            --text-primary: #f2f5ee;
+            --text-secondary: #c8d8ca;
+            --accent-blue: #aae6ca;
+            --accent-green: #9fe0ad;
+            --accent-red: #ffc0b8;
+            --accent-yellow: #f2dc86;
+            --accent-mauve: #e0c8fa;
+            --accent-cyan: #9ce2dc;
+            --on-accent: #0e261b;
+            --control-border: #8fb29f;
+            --border-color: #37664f;
+            --shadow: rgba(0, 16, 9, 0.5);
+            --backdrop: rgba(0, 16, 9, 0.6);
+        }
+        [data-theme="wine"] {
+            color-scheme: dark;
+            --bg-primary: #26040b;
+            --bg-secondary: #1a0207;
+            --bg-tertiary: #3a0a14;
+            --user-bg: #480e1b;
+            --code-bg: #160105;
+            --text-primary: #f3e2e0;
+            --text-secondary: #d3b0b0;
+            --accent-blue: #f5c2a0;
+            --accent-green: #9bd6a4;
+            --accent-red: #ffa3a3;
+            --accent-yellow: #efcb80;
+            --accent-mauve: #e3b8f0;
+            --accent-cyan: #92d4dc;
+            --on-accent: #1a0207;
+            --control-border: #a87880;
+            --border-color: #5c1f2c;
+            --shadow: rgba(10, 0, 3, 0.6);
+            --backdrop: rgba(10, 0, 3, 0.65);
         }
         [data-theme="light-clean"] {
             color-scheme: light;
@@ -88,11 +193,11 @@
     </style>
     <script>
     {|
-        // The saved theme, with the names of the themes there were before read as one of the four.
+        // The saved theme, with the names of the themes there were before read as one of these.
         (function () {
             const saved = localStorage.getItem('sp-theme') || '';
             const theme = saved.indexOf('dark-') === 0 ? 'dusk'
-                : ['mist', 'dusk', 'light-clean', 'light-warm'].indexOf(saved) >= 0 ? saved : 'mist';
+                : ['mist', 'dusk', 'black', 'zenburn', 'dracula', 'forest', 'wine', 'light-clean', 'light-warm'].indexOf(saved) >= 0 ? saved : 'mist';
             document.documentElement.setAttribute('data-theme', theme);
         })();
     |}
