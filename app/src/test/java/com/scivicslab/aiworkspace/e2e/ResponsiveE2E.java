@@ -129,6 +129,7 @@ public class ResponsiveE2E {
             BrowserType type = "webkit".equals(browserName) ? playwright.webkit() : playwright.chromium();
             try (Browser browser = type.launch()) {
                 themeChoice(browser);
+                for (int width : new int[] {320, 360, 390}) headerRow(browser, width);
                 for (Size s : SIZES) walk(browser, s);
             }
         } finally {
@@ -211,6 +212,24 @@ public class ResponsiveE2E {
                 page.reload();
                 check("dusk".equals(attribute(page)), "Env Config reads an old name: " + attribute(page));
             });
+        }
+    }
+
+    /** On a phone the parts of the header share one row, and none of them sticks out or is cut off. */
+    static void headerRow(Browser browser, int width) {
+        System.out.println("== header at " + width);
+        try (BrowserContext ctx = context(browser, new Size(width, 800, true))) {
+            Page page = open(ctx, url("/"));
+            for (String theme : THEMES) {
+                String at = width + " header in " + theme;
+                step(at, () -> {
+                    page.evaluate("t => { document.documentElement.setAttribute('data-theme', t);"
+                            + " document.getElementById('theme-select').value = t; }", theme);
+                    page.waitForTimeout(100);
+                    List<?> wrong = (List<?>) page.evaluate(HEADER_ROW);
+                    check(wrong.isEmpty(), at + ": one row, whole" + (wrong.isEmpty() ? "" : " " + wrong));
+                });
+            }
         }
     }
 
@@ -613,6 +632,46 @@ public class ResponsiveE2E {
             judge(el, el.value || el.placeholder || el.id, !el.value && el.placeholder ? getComputedStyle(el, '::placeholder').color : null);
           }
           return Array.from(seen, ([k, v]) => k + ' ' + v);
+        }""";
+
+    /**
+     * What is wrong with the header of a phone. The title alone may be shortened, with an ellipsis; the gear and the
+     * theme's box keep their whole width. The version and the words are left out.
+     */
+    static final String HEADER_ROW = """
+        () => {
+          const wrong = [], w = document.documentElement.clientWidth;
+          const link = document.querySelector('header a[href="/env-config"]');
+          const parts = { logo: document.querySelector('.brand-logo'), title: document.querySelector('.brand-name'),
+                          gear: link, theme: document.getElementById('theme-select') };
+          const boxes = Object.entries(parts).map(([name, el]) => [name, el, el.getBoundingClientRect()]);
+          const middle = r => r.top + r.height / 2;
+          const row = middle(parts.theme.getBoundingClientRect());
+          let right = 0;
+          for (const [name, el, r] of boxes) {
+            if (r.width < 1 || r.height < 1) wrong.push(name + ' is not shown');
+            if (Math.abs(middle(r) - row) > 8) wrong.push(name + ' is on another row');
+            if (r.left < right - 1) wrong.push(name + ' overlaps what is before it');
+            if (r.right > w + 1) wrong.push(name + ' sticks out to ' + Math.round(r.right));
+            right = r.right;
+            if (el.scrollWidth > el.clientWidth + 1 && !(name === 'title' && getComputedStyle(el).textOverflow === 'ellipsis'))
+              wrong.push(name + ' is cut off');
+          }
+          const natural = parts.theme.cloneNode(true);
+          natural.removeAttribute('id');
+          natural.style.cssText = 'position:absolute; visibility:hidden; font:' + getComputedStyle(parts.theme).font;
+          natural.className = parts.theme.className;
+          parts.theme.parentElement.append(natural);
+          if (parts.theme.getBoundingClientRect().width < natural.getBoundingClientRect().width - 1) wrong.push('theme is shrunk');
+          natural.remove();
+          if (parts.title.getBoundingClientRect().width < 20) wrong.push('title is squeezed away');
+          const g = link.getBoundingClientRect();
+          if (g.width < 39.5 || g.height < 39.5) wrong.push('gear is ' + Math.round(g.width) + 'x' + Math.round(g.height));
+          if (link.getAttribute('aria-label') !== 'Env Config' || link.title !== 'Env Config') wrong.push('gear is not named');
+          if (link.innerText.trim() !== '\\u2699') wrong.push('gear has words: ' + link.innerText.trim());
+          if (document.querySelector('.brand-version').getBoundingClientRect().width > 0) wrong.push('version is shown');
+          if (/Theme:/.test(document.querySelector('header').innerText)) wrong.push('"Theme:" is shown');
+          return wrong;
         }""";
 
     static final String SMALL_TARGETS = """

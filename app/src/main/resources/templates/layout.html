@@ -597,7 +597,17 @@
             .detail-grid { grid-template-columns: max-content minmax(0, 1fr); overflow-wrap: anywhere; }
         }
         @media (max-width: 699px) {
-            header { padding: 8px 12px; }
+            /* The header is one row: the title gives way, the gear and the theme's box stay whole. The version
+               is on the Settings screen. */
+            header { padding: 8px 12px; flex-wrap: nowrap; }
+            .brand { flex: 1 1 auto; min-width: 0; }
+            .brand-logo { flex: none; }
+            .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .brand-version, .env-text, .theme-text { display: none; }
+            .header-controls { flex: none; flex-wrap: nowrap; margin-left: 0; }
+            .header-controls .env-link {
+                display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px;
+            }
             main { padding: 12px 12px 40px; }
             .screen-tab { flex: 1 1 0; text-align: center; padding: 0.5rem 0.25rem; }
             .tool-grid { grid-template-columns: minmax(0, 1fr); }
@@ -655,9 +665,9 @@
         <span class="brand-version">v{version}{#if imageTag}&nbsp;·&nbsp;{imageTag}{/if}</span>
     </a>
     <div class="header-controls">
-        <a href="/env-config" style="color:var(--text-secondary);text-decoration:none;">⚙ Env Config</a>
-        <label>Theme:
-            <select id="theme-select">
+        <a href="/env-config" class="env-link" aria-label="Env Config" title="Env Config" style="color:var(--text-secondary);text-decoration:none;"><span>⚙<span class="env-text"> Env Config</span></span></a>
+        <label><span class="theme-text">Theme:</span>
+            <select id="theme-select" aria-label="Theme">
                 <option value="mist">Mist</option>
                 <option value="dusk">Dusk</option>
                 <option value="light-clean">Light Clean</option>
