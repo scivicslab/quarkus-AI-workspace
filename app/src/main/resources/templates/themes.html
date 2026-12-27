@@ -106,7 +106,7 @@
             --shadow: rgba(0, 0, 0, 0.5);
             --backdrop: rgba(0, 0, 0, 0.6);
         }
-        [data-theme="forest"] {
+        [data-theme="chalkboard"] {
             color-scheme: dark;
             --bg-primary: #1a4534;
             --bg-secondary: #153a2b;
@@ -197,7 +197,8 @@
         (function () {
             const saved = localStorage.getItem('sp-theme') || '';
             const theme = saved.indexOf('dark-') === 0 ? 'dusk'
-                : ['mist', 'dusk', 'black', 'zenburn', 'dracula', 'forest', 'wine', 'light-clean', 'light-warm'].indexOf(saved) >= 0 ? saved : 'mist';
+                : saved === 'forest' ? 'chalkboard'
+                : ['mist', 'dusk', 'black', 'zenburn', 'dracula', 'chalkboard', 'wine', 'light-clean', 'light-warm'].indexOf(saved) >= 0 ? saved : 'mist';
             document.documentElement.setAttribute('data-theme', theme);
         })();
     |}
