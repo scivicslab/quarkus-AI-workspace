@@ -76,6 +76,33 @@ class ToolRegistryLoaderTest {
     }
 
     /**
+     * Version 3.1 of quarkus-chat-ui (ResponsiveLayout_261227_oo01). Its Log Search jar is named here because
+     * config/application.properties names the default branch's.
+     */
+    @Test
+    void quarkusChatUiVer31_isInTheCatalog() {
+        List<ToolRegistryEntry> all = ToolRegistryLoader.load();
+        ToolRegistryEntry e = byName(all, "quarkus-chat-ui-ver3.1");
+        assertEquals("quarkus-chat-ui@ver3.1.jar", e.jarFileName());
+        assertEquals("quarkus-chat-ui", e.artifactBase());
+        assertEquals("scivicslab/quarkus-chat-ui", e.githubRepo());
+        assertEquals("ver3.1", e.branch());
+        assertEquals("quarkus-chat-ui 3.1 (responsive)", e.defaultTitle());
+        assertEquals(28035, e.defaultPort());
+        assertEquals(List.of("llm-relay"), e.dependsOn());
+        assertEquals(List.of("quarkus-chat-ui-plugin-web-tools@ver3.1.jar", "quarkus-chat-ui-plugin-shell@ver3.1.jar",
+                "quarkus-chat-ui-plugin-harness@ver3.1.jar", "quarkus-chat-ui-panel-log-search@ver3.1.jar"),
+                e.companionJars());
+        assertEquals(List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000",
+                "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@ver3.1.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-shell@ver3.1.jar,"
+                        + "${HOME}/works/quarkus-chat-ui-plugin-harness@ver3.1.jar",
+                "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar"), e.jvmArgs());
+        assertEquals(List.of("servers", "port"), e.params().stream().map(p -> p.key()).toList());
+        assertEquals(1, all.stream().filter(t -> t.defaultPort() == 28035).count());
+    }
+
+    /**
      * Counts the {@code - name:} entries declared in the bundled registry. Deriving the
      * expectation from the same resource the loader reads means registering a new tool does
      * not require editing this test; the counts diverge only when an entry fails to parse.
@@ -227,10 +254,10 @@ class ToolRegistryLoaderTest {
         assertTrue(ToolRegistryLoader.load().stream()
                         .noneMatch(e -> "scivicslab/quarkus-chat-ui3".equals(e.githubRepo())),
                 "no tile builds or downloads from the retired quarkus-chat-ui3 repository");
-        assertEquals(List.of("quarkus-chat-ui-cloud-llm", "quarkus-chat-ui-v4"), ToolRegistryLoader.load().stream()
+        assertEquals(List.of("quarkus-chat-ui-cloud-llm", "quarkus-chat-ui-ver3.1", "quarkus-chat-ui-v4"), ToolRegistryLoader.load().stream()
                         .filter(e -> "scivicslab/quarkus-chat-ui".equals(e.githubRepo()))
                         .map(ToolRegistryEntry::name).toList(),
-                "the tiles that run quarkus-chat-ui again: the default branch and v4");
+                "the tiles that run quarkus-chat-ui again: the default branch, ver3.1 and v4");
     }
 
     /** The three chat-ui-with-audit-trail tiles are no longer used and were taken out of the catalog. */

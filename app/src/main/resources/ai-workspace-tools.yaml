@@ -56,6 +56,23 @@ tools:
       - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
       - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
 
+  # Version 3.1 of quarkus-chat-ui, built from its ver3.1 branch: the console for phones and tablets
+  # (ResponsiveLayout_261227_oo01). chat-ui.panels is given here because config/application.properties
+  # names the default branch's Log Search jar.
+  - name: quarkus-chat-ui-ver3.1
+    title: "quarkus-chat-ui 3.1 (responsive)"
+    jar: quarkus-chat-ui@ver3.1.jar
+    artifact: quarkus-chat-ui
+    github: scivicslab/quarkus-chat-ui
+    branch: ver3.1
+    port: 28035
+    dependsOn: [llm-relay]
+    companionJars: [quarkus-chat-ui-plugin-web-tools@ver3.1.jar, quarkus-chat-ui-plugin-shell@ver3.1.jar, quarkus-chat-ui-plugin-harness@ver3.1.jar, quarkus-chat-ui-panel-log-search@ver3.1.jar]
+    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@ver3.1.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar"]
+    params:
+      - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
+      - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
+
   # Version 4 of quarkus-chat-ui, built from its v4 branch: the right-pane Workflow's image rows run on
   # ComfyUI (ImageBackendComfyUi_261223_oo01). Its jars carry @v4 so they sit beside the default branch's.
   - name: quarkus-chat-ui-v4
