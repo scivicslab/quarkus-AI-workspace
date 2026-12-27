@@ -69,7 +69,7 @@ public class ResponsiveE2E {
             "zenburn", "#3f3f3f #333333 #4a4a4a #4a5058 #2f2f2f #dcdccc #c8c8b8 #94cfd3 #aed0ae #ecbcbc #f0dfaf #e6c0e0 #93e0e3 #2b2b2b #a0a094 #5f5f5f",
             "dracula", "#282a36 #21222c #383a4a #3d3a56 #1e1f29 #f8f8f2 #b9c0dc #c9a6fb #50fa7b #ff9c9c #f1fa8c #ff92d0 #8be9fd #21222c #8791bd #44475a",
             "chalkboard", "#1a4534 #153a2b #245440 #295c47 #113125 #f2f5ee #c8d8ca #aae6ca #9fe0ad #ffc0b8 #f2dc86 #e0c8fa #9ce2dc #0e261b #8fb29f #37664f",
-            "wine", "#26040b #1a0207 #3a0a14 #480e1b #160105 #f3e2e0 #d3b0b0 #f5c2a0 #9bd6a4 #ffa3a3 #efcb80 #e3b8f0 #92d4dc #1a0207 #a87880 #5c1f2c",
+            "wine", "#330d14 #26080e #461821 #54202b #20060b #f3e2e0 #d3b0b0 #f5c2a0 #9bd6a4 #ffa3a3 #efcb80 #e3b8f0 #92d4dc #26080e #a87880 #6e3240",
             "light-clean", "#ffffff #f0f2f5 #e4e6eb #e7f3ff #f6f8fa #1c1e21 #5e656e #0260ce #03742b #c90632 #825e00 #7542db #026e85 #ffffff #7e8185 #ced0d4",
             "light-warm", "#faf6f0 #f0ebe3 #e6dfd5 #eee8de #ede7dd #3d3529 #695f50 #34667f #45693a #a53e40 #7c5b01 #725393 #226b67 #ffffff #867b6d #d5cec4");
     static final Map<String, String> OLD_NAMES = Map.ofEntries(
