@@ -1,0 +1,99 @@
+{! The four themes (FourThemesAndResponsive_261227_oo01), included in the head of every page so that the saved
+   theme applies before anything is drawn. Every text colour is at least 4.5 to 1 against every background. !}
+    <style>
+        :root, [data-theme="mist"] {
+            color-scheme: light;
+            --bg-primary: #c4c9d2;
+            --bg-secondary: #b9bfca;
+            --bg-tertiary: #d5d9e0;
+            --user-bg: #d0d8ea;
+            --code-bg: #cdd2da;
+            --text-primary: #182033;
+            --text-secondary: #38415a;
+            --accent-blue: #1b3fae;
+            --accent-green: #0d4f2e;
+            --accent-red: #8a1622;
+            --accent-yellow: #5e3d00;
+            --accent-mauve: #58289a;
+            --accent-cyan: #0b4a5a;
+            --on-accent: #ffffff;
+            --control-border: #5c6478;
+            --border-color: #9ca4b3;
+            --shadow: rgba(24, 32, 51, 0.28);
+            --backdrop: rgba(24, 32, 51, 0.45);
+        }
+        [data-theme="dusk"] {
+            color-scheme: dark;
+            --bg-primary: #3d4454;
+            --bg-secondary: #343b4a;
+            --bg-tertiary: #4a5263;
+            --user-bg: #44506e;
+            --code-bg: #323846;
+            --text-primary: #edf1fa;
+            --text-secondary: #c9d0de;
+            --accent-blue: #b3c7ff;
+            --accent-green: #a5dcb8;
+            --accent-red: #ffbcbc;
+            --accent-yellow: #f0d08a;
+            --accent-mauve: #dcc4fa;
+            --accent-cyan: #a0dbe6;
+            --on-accent: #182033;
+            --control-border: #9ba5ba;
+            --border-color: #5f697e;
+            --shadow: rgba(12, 16, 26, 0.45);
+            --backdrop: rgba(12, 16, 26, 0.55);
+        }
+        [data-theme="light-clean"] {
+            color-scheme: light;
+            --bg-primary: #ffffff;
+            --bg-secondary: #f0f2f5;
+            --bg-tertiary: #e4e6eb;
+            --user-bg: #e7f3ff;
+            --code-bg: #f6f8fa;
+            --text-primary: #1c1e21;
+            --text-secondary: #5e656e;
+            --accent-blue: #0260ce;
+            --accent-green: #03742b;
+            --accent-red: #c90632;
+            --accent-yellow: #825e00;
+            --accent-mauve: #7542db;
+            --accent-cyan: #026e85;
+            --on-accent: #ffffff;
+            --control-border: #7e8185;
+            --border-color: #ced0d4;
+            --shadow: rgba(28, 30, 33, 0.22);
+            --backdrop: rgba(28, 30, 33, 0.45);
+        }
+        [data-theme="light-warm"] {
+            color-scheme: light;
+            --bg-primary: #faf6f0;
+            --bg-secondary: #f0ebe3;
+            --bg-tertiary: #e6dfd5;
+            --user-bg: #eee8de;
+            --code-bg: #ede7dd;
+            --text-primary: #3d3529;
+            --text-secondary: #695f50;
+            --accent-blue: #34667f;
+            --accent-green: #45693a;
+            --accent-red: #a53e40;
+            --accent-yellow: #7c5b01;
+            --accent-mauve: #725393;
+            --accent-cyan: #226b67;
+            --on-accent: #ffffff;
+            --control-border: #867b6d;
+            --border-color: #d5cec4;
+            --shadow: rgba(61, 53, 41, 0.22);
+            --backdrop: rgba(61, 53, 41, 0.45);
+        }
+    </style>
+    <script>
+    {|
+        // The saved theme, with the names of the themes there were before read as one of the four.
+        (function () {
+            const saved = localStorage.getItem('sp-theme') || '';
+            const theme = saved.indexOf('dark-') === 0 ? 'dusk'
+                : ['mist', 'dusk', 'light-clean', 'light-warm'].indexOf(saved) >= 0 ? saved : 'mist';
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    |}
+    </script>

@@ -9,8 +9,10 @@
     const status = document.getElementById('catalog-status');
     let shown = [], hidden = [], missing = [];
 
-    function cell(text, mono) {
+    // data-label is the column's heading, which a row drawn as a card shows above the value.
+    function cell(text, mono, label) {
         const td = document.createElement('td');
+        td.dataset.label = label;
         td.textContent = text;
         if (mono) td.className = 'inst-mono';
         return td;
@@ -45,10 +47,12 @@
         shown.forEach(function (t, i) {
             const tr = document.createElement('tr');
             const order = document.createElement('td');
+            order.dataset.label = 'Order';
             order.appendChild(button('↑', function () { const k = neighbour(i, -1); if (k >= 0) swap(i, k); }));
             order.appendChild(button('↓', function () { const k = neighbour(i, +1); if (k >= 0) swap(i, k); }));
             tr.appendChild(order);
             const titleCell = document.createElement('td');
+            titleCell.dataset.label = 'Heading';
             const input = document.createElement('input');
             input.type = 'text';
             input.value = t.title;
@@ -56,10 +60,10 @@
             input.addEventListener('input', function () { t.title = input.value; });
             titleCell.appendChild(input);
             tr.appendChild(titleCell);
-            tr.appendChild(cell(t.name, true));
+            tr.appendChild(cell(t.name, true, 'Entry'));
             if (!t.link) {
-                tr.appendChild(cell(t.branch || '(default)', true));
-                tr.appendChild(cell(t.jar, true));
+                tr.appendChild(cell(t.branch || '(default)', true, 'Branch'));
+                tr.appendChild(cell(t.jar, true, 'Jar link'));
             }
             const act = document.createElement('td');
             act.appendChild(button('Hide', function () { hidden.push(shown.splice(i, 1)[0]); draw(); }));
@@ -69,12 +73,12 @@
         hiddenBody.innerHTML = '';
         hidden.forEach(function (t, i) {
             const tr = document.createElement('tr');
-            tr.appendChild(cell(t.name, true));
-            tr.appendChild(cell(t.link ? 'Service' : 'Tool', false));
-            tr.appendChild(cell(t.defaultTitle, false));
+            tr.appendChild(cell(t.name, true, 'Entry'));
+            tr.appendChild(cell(t.link ? 'Service' : 'Tool', false, 'Kind'));
+            tr.appendChild(cell(t.defaultTitle, false, 'Heading'));
             // A link entry has no branch and no jar link (DashboardBuilder_261118_oo01).
-            tr.appendChild(cell(t.link ? '' : (t.branch || '(default)'), true));
-            tr.appendChild(cell(t.link ? '' : t.jar, true));
+            tr.appendChild(cell(t.link ? '' : (t.branch || '(default)'), true, 'Branch'));
+            tr.appendChild(cell(t.link ? '' : t.jar, true, 'Jar link'));
             const act = document.createElement('td');
             act.appendChild(button('Show', function () { shown.push(hidden.splice(i, 1)[0]); draw(); }));
             tr.appendChild(act);
@@ -84,8 +88,8 @@
         missingBlock.style.display = missing.length ? '' : 'none';
         missing.forEach(function (t, i) {
             const tr = document.createElement('tr');
-            tr.appendChild(cell(t.name, true));
-            tr.appendChild(cell(t.title || '', false));
+            tr.appendChild(cell(t.name, true, 'Entry'));
+            tr.appendChild(cell(t.title || '', false, 'Heading'));
             const act = document.createElement('td');
             act.appendChild(button('Remove', function () { missing.splice(i, 1); draw(); }));
             tr.appendChild(act);

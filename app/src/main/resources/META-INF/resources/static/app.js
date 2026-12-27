@@ -231,7 +231,7 @@
         if (teams.length > 1) {
             const label = document.createElement('div');
             label.className = 'menu-item';
-            label.style.cssText = 'font-size:11px;text-transform:uppercase;letter-spacing:.06em;pointer-events:none;opacity:.6';
+            label.style.cssText = 'font-size:11px;text-transform:uppercase;letter-spacing:.06em;pointer-events:none';
             label.textContent = 'Move to team';
             popup.appendChild(label);
 
@@ -660,7 +660,7 @@
         if (!data.parent && data.dirs.length === 0) {
             const empty = document.createElement('div');
             empty.className = 'dir-item';
-            empty.style.color = 'var(--muted)';
+            empty.style.color = 'var(--text-secondary)';
             empty.textContent = '(empty)';
             list.appendChild(empty);
         }

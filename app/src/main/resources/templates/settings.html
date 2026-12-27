@@ -5,14 +5,14 @@
         <thead><tr><th>Variable</th><th>Value</th><th>What it is</th></tr></thead>
         <tbody>
             <tr>
-                <td class="inst-mono">GPU_BROKER_URL</td>
-                <td class="inst-mono">{#if gpuBrokerUrl}{gpuBrokerUrl}{#else}<span class="settings-unset">not set</span>{/if}</td>
-                <td>Where GPU work goes. Unset means each tool keeps whatever fixed node it was written to use.</td>
+                <td class="inst-mono" data-label="Variable">GPU_BROKER_URL</td>
+                <td class="inst-mono" data-label="Value">{#if gpuBrokerUrl}{gpuBrokerUrl}{#else}<span class="settings-unset">not set</span>{/if}</td>
+                <td data-label="What it is">Where GPU work goes. Unset means each tool keeps whatever fixed node it was written to use.</td>
             </tr>
             <tr>
-                <td class="inst-mono">AI_WORKSPACE_URL</td>
-                <td class="inst-mono">{aiWorkspaceUrl}</td>
-                <td>Where to ask which tools are running. Answered by <span class="inst-mono">GET /api/services</span>.</td>
+                <td class="inst-mono" data-label="Variable">AI_WORKSPACE_URL</td>
+                <td class="inst-mono" data-label="Value">{aiWorkspaceUrl}</td>
+                <td data-label="What it is">Where to ask which tools are running. Answered by <span class="inst-mono">GET /api/services</span>.</td>
             </tr>
         </tbody>
     </table>
