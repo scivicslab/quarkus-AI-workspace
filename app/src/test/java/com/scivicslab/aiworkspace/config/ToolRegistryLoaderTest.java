@@ -39,11 +39,13 @@ class ToolRegistryLoaderTest {
         assertEquals("scivicslab/quarkus-chat-ui", e.githubRepo());
         assertEquals(28033, e.defaultPort());
         assertEquals(List.of("quarkus-chat-ui-plugin-web-tools.jar", "quarkus-chat-ui-plugin-shell.jar",
-                "quarkus-chat-ui-plugin-harness.jar"), e.companionJars());
+                "quarkus-chat-ui-plugin-harness.jar", "quarkus-chat-ui-panel-log-search.jar"), e.companionJars());
         assertEquals(List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000",
                 "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools.jar,"
                         + "${HOME}/works/quarkus-chat-ui-plugin-shell.jar,"
-                        + "${HOME}/works/quarkus-chat-ui-plugin-harness.jar"), e.jvmArgs());
+                        + "${HOME}/works/quarkus-chat-ui-plugin-harness.jar",
+                "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search.jar",
+                "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"), e.jvmArgs());
         assertEquals(List.of("servers", "port"), e.params().stream().map(p -> p.key()).toList());
         assertEquals("http://192.168.5.21:30805", e.params().get(0).defaultVal());
         // No other tile may claim the port, or two tiles would start on one port.
@@ -63,12 +65,15 @@ class ToolRegistryLoaderTest {
         assertEquals(28034, e.defaultPort());
         assertEquals(List.of("llm-relay"), e.dependsOn());
         assertEquals(List.of("quarkus-chat-ui-plugin-web-tools@v4.jar", "quarkus-chat-ui-plugin-shell@v4.jar",
-                "quarkus-chat-ui-plugin-harness@v4.jar", "quarkus-chat-ui-plugin-comfyui@v4.jar"), e.companionJars());
+                "quarkus-chat-ui-plugin-harness@v4.jar", "quarkus-chat-ui-plugin-comfyui@v4.jar",
+                "quarkus-chat-ui-panel-log-search@v4.jar"), e.companionJars());
         assertEquals(List.of("-Xmx2g", "-XX:G1PeriodicGCInterval=60000",
                 "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@v4.jar,"
                         + "${HOME}/works/quarkus-chat-ui-plugin-shell@v4.jar,"
                         + "${HOME}/works/quarkus-chat-ui-plugin-harness@v4.jar,"
-                        + "${HOME}/works/quarkus-chat-ui-plugin-comfyui@v4.jar"), e.jvmArgs());
+                        + "${HOME}/works/quarkus-chat-ui-plugin-comfyui@v4.jar",
+                "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@v4.jar",
+                "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"), e.jvmArgs());
         assertEquals(List.of("servers", "comfyui", "port"), e.params().stream().map(p -> p.key()).toList());
         assertEquals("chat-ui.comfyui.url", e.params().get(1).jvmProp());
         assertEquals("http://192.168.5.19:8188", e.params().get(1).defaultVal());
@@ -76,8 +81,7 @@ class ToolRegistryLoaderTest {
     }
 
     /**
-     * Version 3.1 of quarkus-chat-ui (ResponsiveLayout_261227_oo01). Its Log Search jar is named here because
-     * config/application.properties names the default branch's.
+     * Version 3.1 of quarkus-chat-ui (ResponsiveLayout_261227_oo01).
      */
     @Test
     void quarkusChatUiVer31_isInTheCatalog() {
@@ -97,7 +101,8 @@ class ToolRegistryLoaderTest {
                 "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@ver3.1.jar,"
                         + "${HOME}/works/quarkus-chat-ui-plugin-shell@ver3.1.jar,"
                         + "${HOME}/works/quarkus-chat-ui-plugin-harness@ver3.1.jar",
-                "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar"), e.jvmArgs());
+                "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar",
+                "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"), e.jvmArgs());
         assertEquals(List.of("servers", "port"), e.params().stream().map(p -> p.key()).toList());
         assertEquals(1, all.stream().filter(t -> t.defaultPort() == 28035).count());
     }

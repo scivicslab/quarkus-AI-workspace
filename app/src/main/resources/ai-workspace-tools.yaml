@@ -43,22 +43,22 @@
 # entries by name; it defines no tool (DashboardBuilder_261118_oo01).
 tools:
   # quarkus-chat-ui with the web-tools, shell and harness plugins. The I/O log and the harness
-  # sessions are kept per port, and the node name and actor port come from the port as well.
+  # sessions are kept per port, and the node name and actor port come from the port as well. The three
+  # chat-ui tiles give everything that differs from chat-ui's defaults here (StartupOptions_261228_oo01).
   - name: quarkus-chat-ui-cloud-llm
     jar: quarkus-chat-ui.jar
     github: scivicslab/quarkus-chat-ui
     port: 28033
     # agent-connector-kernel's LLM proxy is llm-relay-proxy, a -SNAPSHOT that is not on Maven Central
     dependsOn: [llm-relay]
-    companionJars: [quarkus-chat-ui-plugin-web-tools.jar, quarkus-chat-ui-plugin-shell.jar, quarkus-chat-ui-plugin-harness.jar]
-    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools.jar,${HOME}/works/quarkus-chat-ui-plugin-shell.jar,${HOME}/works/quarkus-chat-ui-plugin-harness.jar"]
+    companionJars: [quarkus-chat-ui-plugin-web-tools.jar, quarkus-chat-ui-plugin-shell.jar, quarkus-chat-ui-plugin-harness.jar, quarkus-chat-ui-panel-log-search.jar]
+    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools.jar,${HOME}/works/quarkus-chat-ui-plugin-shell.jar,${HOME}/works/quarkus-chat-ui-plugin-harness.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search.jar", "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"]
     params:
       - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
       - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
 
   # Version 3.1 of quarkus-chat-ui, built from its ver3.1 branch: the console for phones and tablets
-  # (ResponsiveLayout_261227_oo01). chat-ui.panels is given here because config/application.properties
-  # names the default branch's Log Search jar.
+  # (ResponsiveLayout_261227_oo01).
   - name: quarkus-chat-ui-ver3.1
     title: "quarkus-chat-ui 3.1 (responsive)"
     jar: quarkus-chat-ui@ver3.1.jar
@@ -68,7 +68,7 @@ tools:
     port: 28035
     dependsOn: [llm-relay]
     companionJars: [quarkus-chat-ui-plugin-web-tools@ver3.1.jar, quarkus-chat-ui-plugin-shell@ver3.1.jar, quarkus-chat-ui-plugin-harness@ver3.1.jar, quarkus-chat-ui-panel-log-search@ver3.1.jar]
-    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@ver3.1.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar"]
+    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@ver3.1.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar", "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"]
     params:
       - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
       - {key: port, label: "Port (blank = auto-assign)", type: text, default: ""}
@@ -83,8 +83,8 @@ tools:
     branch: v4
     port: 28034
     dependsOn: [llm-relay]
-    companionJars: [quarkus-chat-ui-plugin-web-tools@v4.jar, quarkus-chat-ui-plugin-shell@v4.jar, quarkus-chat-ui-plugin-harness@v4.jar, quarkus-chat-ui-plugin-comfyui@v4.jar]
-    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-comfyui@v4.jar"]
+    companionJars: [quarkus-chat-ui-plugin-web-tools@v4.jar, quarkus-chat-ui-plugin-shell@v4.jar, quarkus-chat-ui-plugin-harness@v4.jar, quarkus-chat-ui-plugin-comfyui@v4.jar, quarkus-chat-ui-panel-log-search@v4.jar]
+    jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-comfyui@v4.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@v4.jar", "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"]
     params:
       - {key: servers, label: "Local LLM Endpoint (gpu-broker base URL)", type: text, default: "http://192.168.5.21:30805", jvmProp: "chat-ui.servers"}
       - {key: comfyui, label: "ComfyUI URL", type: text, default: "http://192.168.5.19:8188", jvmProp: "chat-ui.comfyui.url"}
