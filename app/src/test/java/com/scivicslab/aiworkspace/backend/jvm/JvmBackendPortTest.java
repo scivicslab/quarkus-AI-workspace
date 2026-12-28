@@ -1,5 +1,6 @@
 package com.scivicslab.aiworkspace.backend.jvm;
 
+import com.scivicslab.aiworkspace.spi.ServiceException;
 import com.scivicslab.aiworkspace.config.AiWorkspaceConfig;
 import com.scivicslab.pojoactor.core.ActorRef;
 import com.scivicslab.pojoactor.core.ActorSystem;
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Unit tests for {@link JvmBackend} port selection in range mode: reserved fixed ports
  * (28001-28009), reuse of a running reserved instance, fall-forward to the dynamic pool
- * (28010+), and explicit-port overrides. The OS port probe is stubbed via {@code isPortFree}
+ * (28010+), and explicit ports, which are used as asked or refused. The OS port probe is stubbed via {@code isPortFree}
  * so decisions are deterministic without touching the network.
  */
 class JvmBackendPortTest {
@@ -29,6 +30,8 @@ class JvmBackendPortTest {
         final Set<Integer> occupied = new HashSet<>();
         @Override
         boolean isPortFree(int port) { return !occupied.contains(port); }
+        @Override
+        long pidOn(int port) { return occupied.contains(port) ? 4242L : -1; }
     }
 
     private TestBackend backend;
@@ -106,11 +109,36 @@ class JvmBackendPortTest {
     }
 
     @Test
-    @DisplayName("explicit taken port falls forward to the pool")
-    void explicitPort_taken_fallsForward() throws Exception {
+    @DisplayName("explicit taken port is refused, naming the process that holds it")
+    void explicitPort_taken_isRefused() {
         backend.occupied.add(28050);
-        int port = backend.choosePort(tool("html-saurus", 28001, true), Map.of("port", "28050"));
-        assertEquals(28010, port);
+        for (boolean fixedPort : new boolean[]{true, false}) {
+            ServiceException e = assertThrows(ServiceException.class,
+                () -> backend.choosePort(tool("a-tool", 28001, fixedPort), Map.of("port", "28050")));
+            assertTrue(e.getMessage().contains("port 28050 is in use by PID 4242"), e.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("explicit port held by an instance that does not listen yet is refused")
+    void explicitPort_heldByInstance_isRefused() {
+        AiWorkspaceConfig.ToolDefinition def = tool("a-tool", 28001, false);
+        backend.instances.add(ProcessSupervisor.adopt(def, 28050, 12345L));
+        ServiceException e = assertThrows(ServiceException.class,
+            () -> backend.choosePort(def, Map.of("port", "28050")));
+        assertTrue(e.getMessage().contains("port 28050 is held by an instance"), e.getMessage());
+    }
+
+    @Test
+    @DisplayName("a port that is not a port number is refused; a blank one means automatic")
+    void explicitPort_invalid_isRefused_blankIsAutomatic() throws Exception {
+        AiWorkspaceConfig.ToolDefinition def = tool("a-tool", 28100, false);
+        for (String bad : List.of("28o12", "0", "70000")) {
+            ServiceException e = assertThrows(ServiceException.class,
+                () -> backend.choosePort(def, Map.of("port", bad)));
+            assertTrue(e.getMessage().contains("'" + bad + "' is not a port number"), e.getMessage());
+        }
+        assertEquals(28010, backend.choosePort(def, Map.of("port", " ")));
     }
 
     @Test

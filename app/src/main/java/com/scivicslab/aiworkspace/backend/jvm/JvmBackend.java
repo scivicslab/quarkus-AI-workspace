@@ -493,30 +493,27 @@ public class JvmBackend implements ServiceBackend {
      *
      * <p>Port-range mode: a {@code fixedPort} tool uses its reserved YAML port ({@code def.port()})
      * when that port is free, otherwise falls forward to the dynamic pool; a non-fixedPort tool
-     * uses the dynamic pool. An explicit {@code port} param (blank = ignored) overrides with the
-     * requested port, falling forward to the next free pool port when it is taken — this is how an
-     * intentional additional instance of a reserved tool is placed. Legacy mode preserves the
-     * original per-tool 100-port window.</p>
+     * uses the dynamic pool. Legacy mode preserves the original per-tool 100-port window.</p>
+     *
+     * <p>An explicit {@code port} param (blank = not given) is used as asked or refused, in both modes:
+     * a port that is taken, or that is not a port number, starts nothing. The person who named a port
+     * looks for the tool there, so another port chosen silently reads as the setting being ignored
+     * (PortConvention_260719_oo01).</p>
      *
      * @param def    the tool definition
      * @param params launch params (may carry a {@code port} override)
      * @return the port to launch on
-     * @throws ServiceException if no free port is available
+     * @throws ServiceException if the requested port cannot be used, or no free port is available
      */
     int choosePort(AiWorkspaceConfig.ToolDefinition def, Map<String, String> params)
             throws ServiceException {
         String requested = params.get("port");
-        Integer rp = (requested != null && !requested.isBlank()) ? parsePort(requested) : null;
-        if (requested != null && !requested.isBlank() && rp == null) {
-            logger.warning("Invalid port '" + requested + "' for " + def.name() + "; ignoring override");
+        if (requested != null && !requested.isBlank()) {
+            return requestedPort(def, requested);
         }
 
         if (rangeStart >= 0) {
             int poolStart = rangeStart + 10;
-            if (rp != null) {
-                return (isPortFree(rp) && !portUsedByInstances(rp))
-                        ? rp : findFreePortInRange(poolStart, rangeEnd);
-            }
             if (def.fixedPort()) {
                 // An instance still starting holds its port before anything listens on it.
                 return (isPortFree(def.port()) && !portUsedByInstances(def.port()))
@@ -534,10 +531,27 @@ public class JvmBackend implements ServiceBackend {
             }
             return def.port();
         }
-        if (rp != null) {
-            return (isPortFree(rp) && !portUsedByInstances(rp)) ? rp : findFreePort(rp, list);
-        }
         return findFreePort(def.port(), list);
+    }
+
+    /** The port the person asked for, or a refusal that says why it cannot be used. */
+    private int requestedPort(AiWorkspaceConfig.ToolDefinition def, String requested) throws ServiceException {
+        Integer port = parsePort(requested);
+        if (port == null) {
+            throw new ServiceException(def.name() + " was not started: '" + requested
+                + "' is not a port number (1-65535).");
+        }
+        long pid = pidOn(port);
+        if (pid >= 0) {
+            throw new ServiceException(def.name() + " was not started: port " + port + " is in use by PID "
+                + pid + ". Stop that process, choose another port, or leave the port blank.");
+        }
+        if (portUsedByInstances(port)) {
+            // An instance still starting holds its port before anything listens on it.
+            throw new ServiceException(def.name() + " was not started: port " + port
+                + " is held by an instance that is still starting or stopping.");
+        }
+        return port;
     }
 
     /**
@@ -561,7 +575,12 @@ public class JvmBackend implements ServiceBackend {
      * tests override this to make port decisions deterministic without touching the OS.
      */
     boolean isPortFree(int port) {
-        return PortOwner.pidOn(port) < 0;
+        return pidOn(port) < 0;
+    }
+
+    /** The process listening on {@code port}, or -1. Package-private test seam, like {@link #isPortFree}. */
+    long pidOn(int port) {
+        return PortOwner.pidOn(port);
     }
 
     /**

@@ -524,7 +524,9 @@
             // for it is rendered by the server.
             location.reload();
         } else {
-            alert('Failed to launch ' + toolName);
+            // The portal says why, for example which process holds the port that was asked for.
+            const answer = await r.json().catch(() => ({}));
+            alert(answer.error || 'Failed to launch ' + toolName);
             if (tile) {
                 tile.style.opacity = '1';
                 tile.style.pointerEvents = 'auto';
