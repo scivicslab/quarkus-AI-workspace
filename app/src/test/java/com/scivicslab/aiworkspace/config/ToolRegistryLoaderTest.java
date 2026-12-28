@@ -63,7 +63,7 @@ class ToolRegistryLoaderTest {
         assertEquals("v4", e.branch());
         assertEquals("quarkus-chat-ui v4 (image backend)", e.defaultTitle());
         assertEquals(28034, e.defaultPort());
-        assertEquals(List.of("llm-relay"), e.dependsOn());
+        assertEquals(List.of("llm-relay", "pojo-actor-distributed", "Turing-workflow-plugins"), e.dependsOn());
         assertEquals(List.of("quarkus-chat-ui-plugin-web-tools@v4.jar", "quarkus-chat-ui-plugin-shell@v4.jar",
                 "quarkus-chat-ui-plugin-harness@v4.jar", "quarkus-chat-ui-plugin-comfyui@v4.jar",
                 "quarkus-chat-ui-panel-log-search@v4.jar"), e.companionJars());
@@ -93,7 +93,7 @@ class ToolRegistryLoaderTest {
         assertEquals("ver3.1", e.branch());
         assertEquals("quarkus-chat-ui 3.1 (responsive)", e.defaultTitle());
         assertEquals(28035, e.defaultPort());
-        assertEquals(List.of("llm-relay"), e.dependsOn());
+        assertEquals(List.of("llm-relay", "pojo-actor-distributed", "Turing-workflow-plugins"), e.dependsOn());
         assertEquals(List.of("quarkus-chat-ui-plugin-web-tools@ver3.1.jar", "quarkus-chat-ui-plugin-shell@ver3.1.jar",
                 "quarkus-chat-ui-plugin-harness@ver3.1.jar", "quarkus-chat-ui-panel-log-search@ver3.1.jar"),
                 e.companionJars());
@@ -235,12 +235,23 @@ class ToolRegistryLoaderTest {
         assertEquals(List.of("turing-workflow", "pluggable-cli"),
                 byName(all, "Turing-workflow-plugins").dependsOn(),
                 "the plugins compile against turing-workflow and pluggable-cli, so both build first");
-        assertEquals(List.of("llm-relay"), byName(all, "quarkus-chat-ui-cloud-llm").dependsOn(),
-                "quarkus-chat-ui's agent-connector-kernel needs llm-relay-proxy, a -SNAPSHOT not on Maven Central");
+        assertEquals(List.of("llm-relay", "pojo-actor-distributed", "Turing-workflow-plugins"),
+                byName(all, "quarkus-chat-ui-cloud-llm").dependsOn(),
+                "quarkus-chat-ui is built on -SNAPSHOT libraries that are not on Maven Central");
+        assertEquals(List.of("pojo-actor"), byName(all, "turing-workflow").dependsOn(),
+                "turing-workflow compiles against the pojo-actor of its own version");
+        assertEquals(List.of("pojo-actor", "turing-workflow"), byName(all, "pojo-actor-distributed").dependsOn(),
+                "pojo-actor-distributed compiles against both");
+        for (ToolRegistryEntry e : all) {
+            for (String dep : e.dependsOn()) {
+                assertTrue(byName(all, dep).library(), e.name() + " depends on " + dep + ", which is a library entry");
+            }
+        }
         assertTrue(byName(all, "llm-relay").library(), "llm-relay is installed to ~/.m2, not run");
         assertTrue(byName(all, "html-saurus").dependsOn().isEmpty(),
                 "a tool with no declared dependencies has an empty dependsOn");
-        assertEquals(List.of("plugin-llm", "plugin-log-db", "plugin-codedoc"),
+        assertEquals(List.of("plugin-llm", "plugin-log-db", "plugin-codedoc", "plugin-log-output",
+                        "plugin-prompt-builder", "plugin-rst-frame", "plugin-text"),
                 byName(all, "Turing-workflow-plugins").modules(),
                 "only the plugin modules the tools consume are built (sibling modules may not build)");
         assertTrue(byName(all, "turing-workflow").modules().isEmpty(),

@@ -49,8 +49,9 @@ tools:
     jar: quarkus-chat-ui.jar
     github: scivicslab/quarkus-chat-ui
     port: 28033
-    # agent-connector-kernel's LLM proxy is llm-relay-proxy, a -SNAPSHOT that is not on Maven Central
-    dependsOn: [llm-relay]
+    # The -SNAPSHOT libraries chat-ui is built on, none of them on Maven Central: llm-relay-proxy for the
+    # LLM proxy, and POJO-actor, Turing-workflow, pojo-actor-distributed and the plugins at one version
+    dependsOn: [llm-relay, pojo-actor-distributed, Turing-workflow-plugins]
     companionJars: [quarkus-chat-ui-plugin-web-tools.jar, quarkus-chat-ui-plugin-shell.jar, quarkus-chat-ui-plugin-harness.jar, quarkus-chat-ui-panel-log-search.jar]
     jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools.jar,${HOME}/works/quarkus-chat-ui-plugin-shell.jar,${HOME}/works/quarkus-chat-ui-plugin-harness.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search.jar", "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"]
     params:
@@ -66,7 +67,7 @@ tools:
     github: scivicslab/quarkus-chat-ui
     branch: ver3.1
     port: 28035
-    dependsOn: [llm-relay]
+    dependsOn: [llm-relay, pojo-actor-distributed, Turing-workflow-plugins]
     companionJars: [quarkus-chat-ui-plugin-web-tools@ver3.1.jar, quarkus-chat-ui-plugin-shell@ver3.1.jar, quarkus-chat-ui-plugin-harness@ver3.1.jar, quarkus-chat-ui-panel-log-search@ver3.1.jar]
     jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@ver3.1.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@ver3.1.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@ver3.1.jar", "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"]
     params:
@@ -82,7 +83,7 @@ tools:
     github: scivicslab/quarkus-chat-ui
     branch: v4
     port: 28034
-    dependsOn: [llm-relay]
+    dependsOn: [llm-relay, pojo-actor-distributed, Turing-workflow-plugins]
     companionJars: [quarkus-chat-ui-plugin-web-tools@v4.jar, quarkus-chat-ui-plugin-shell@v4.jar, quarkus-chat-ui-plugin-harness@v4.jar, quarkus-chat-ui-plugin-comfyui@v4.jar, quarkus-chat-ui-panel-log-search@v4.jar]
     jvmArgs: ["-Xmx2g", "-XX:G1PeriodicGCInterval=60000", "-Dchat-ui.plugins=${HOME}/works/quarkus-chat-ui-plugin-web-tools@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-shell@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-harness@v4.jar,${HOME}/works/quarkus-chat-ui-plugin-comfyui@v4.jar", "-Dchat-ui.panels=log-search=${HOME}/works/quarkus-chat-ui-panel-log-search@v4.jar", "-Dchat-ui.default-model=google/gemma-4-26B-A4B-it"]
     params:
@@ -180,9 +181,19 @@ tools:
     github: scivicslab/pluggable-cli
     library: true
 
+  - name: pojo-actor
+    github: scivicslab/POJO-actor
+    library: true
+
   - name: turing-workflow
     github: scivicslab/Turing-workflow
     library: true
+    dependsOn: [pojo-actor]
+
+  - name: pojo-actor-distributed
+    github: scivicslab/pojo-actor-distributed
+    library: true
+    dependsOn: [pojo-actor, turing-workflow]
 
   - name: llm-relay
     github: scivicslab/llm-relay
@@ -192,7 +203,7 @@ tools:
     github: scivicslab/Turing-workflow-plugins
     library: true
     dependsOn: [turing-workflow, pluggable-cli]
-    modules: [plugin-llm, plugin-log-db, plugin-codedoc]
+    modules: [plugin-llm, plugin-log-db, plugin-codedoc, plugin-log-output, plugin-prompt-builder, plugin-rst-frame, plugin-text]
 
   # The GPU broker, shown and opened, never started: the one broker runs inside the W206 cluster,
   # and a second one started from here would divide the same GPUs between two schedulers that cannot
