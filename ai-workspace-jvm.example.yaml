@@ -2,12 +2,6 @@ backend: jvm
 
 jvm:
   tools:
-    # MCP Gateway: auto-start
-    - name: quarkus-mcp-gateway
-      jar: quarkus-mcp-gateway.jar
-      port: 28081
-      autoStart: true
-
     # Chat UI (on-demand)
     - name: quarkus-chat-ui
       jar: quarkus-chat-ui.jar

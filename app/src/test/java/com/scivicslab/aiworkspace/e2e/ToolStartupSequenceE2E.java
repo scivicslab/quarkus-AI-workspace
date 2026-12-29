@@ -29,9 +29,6 @@ import java.util.Map;
  * Step 4: turing-workflow-editor skips occupied P+11 and P+12, lands on P+13;
  *         accessUrl navigates to the workflow editor, not the chat UI
  *
- * The MCP gateway used to occupy P+1 and be waited for between steps 1 and 2. It no
- * longer exists, and the offsets below moved off the numbers that assumed it.
- *
  * P was 28200 until the base was asked for at run time. What this checks is the shape of
  * the convention — reserved band, then pool, skipping what is taken — and one fixed number
  * only decides whose port it collides with. 28200 is english-drill's, and the portal died

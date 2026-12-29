@@ -72,12 +72,6 @@ class ToolWorksE2E {
                 throw new AssertionError("chat-ui: #login-screen must be hidden in single-user mode");
         }
 
-        // A second scenario used to read AI-workspace's own log and require that chat-ui had
-        // been launched with -Dchat-ui.agent-loop.mcp-urls pointing at its own /mcp endpoint.
-        // The MCP gateway was removed in 32487fb and nothing sets that property any more, so
-        // the check asked for something the product no longer does. The three tests that
-        // reached a tool through the gateway were rewritten in 4f3aab2; this one was missed.
-
         E2EHttp.post(portalPort, "/api/tool/quarkus-chat-ui/" + chatUiPort + "/stop", Map.of());
         E2EHttp.waitForToolStopped(portalPort, "quarkus-chat-ui", 10_000);
         System.out.println("  [chat-ui] PASSED (prompt usable)");
